@@ -1,1 +1,1 @@
-"""Deterministic local orchestration for Murakumo."""
+"""Deterministic local orchestration for Kurama."""
