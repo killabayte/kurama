@@ -15,7 +15,7 @@ class Protocol(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
-        env = patch.dict(os.environ, MURAKUMO_HOME=str(self.base/"state"),
+        env = patch.dict(os.environ, KURAMA_HOME=str(self.base/"state"),
                          CLAUDE_CONFIG_DIR=str(self.base/"claude"))
         env.start()
         self.addCleanup(env.stop)
@@ -84,8 +84,49 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(Stop):
             self.engine().approve("invented")
 
+    def test_previous_state_and_settings(self):
+        from musubi.store import home
+        from musubi.cli import parser
+        old, fresh = self.base/"murakumo", self.base/"kurama"
+        with patch.dict(os.environ, {"XDG_STATE_HOME":str(self.base)}, clear=True):
+            self.assertEqual(home(), fresh)
+            old.mkdir()
+            self.assertEqual(home(), old)
+            fresh.mkdir()
+            with self.assertRaises(Stop):
+                home()
+            os.environ.update(MURAKUMO_HOME=str(old), MURAKUMO_FAMILY=str(old))
+            self.assertEqual(home(), old)
+            self.assertEqual(parser().parse_args(["doctor"]).family, old)
+            os.environ.update(KURAMA_HOME=str(fresh), KURAMA_FAMILY=str(fresh))
+            self.assertEqual(home(), fresh)
+            self.assertEqual(parser().parse_args(["doctor"]).family, fresh)
+
+    def test_cli_and_aliases(self):
+        env = dict(os.environ, HOME=str(self.base))
+        cmd = [sys.executable, ROOT/"install.py"]
+        tool = self.base/".local/bin/kurama"
+        for _ in range(2):
+            subprocess.run(cmd+["--cli"], env=env, check=True, capture_output=True)
+        for args in ([tool], [sys.executable, ROOT/"murakumo.py"], [sys.executable, ROOT/"kurama.py"]):
+            help_text = subprocess.check_output([*args, "--help"], cwd=self.base, text=True, env=env)
+            self.assertIn("usage: kurama", help_text)
+        subprocess.run(cmd+["--cli","--uninstall"], env=env, check=True, capture_output=True)
+        self.assertFalse(tool.exists())
+        tool.write_text("unrelated")
+        for options in (["--cli"], ["--cli","--uninstall"]):
+            self.assertNotEqual(subprocess.run(cmd+options, env=env, capture_output=True).returncode, 0)
+            self.assertEqual(tool.read_text(), "unrelated")
+        legacy = self.base/"claude/skills/murakumo"
+        subprocess.run(cmd+["--legacy"], env=env, check=True, capture_output=True)
+        subprocess.run(cmd, env=env, check=True, capture_output=True)
+        self.assertTrue(legacy.is_symlink())
+        subprocess.run(cmd+["--legacy","--uninstall"], env=env, check=True, capture_output=True)
+        self.assertFalse(legacy.is_symlink())
+        self.assertTrue((legacy.parent/"kurama").is_symlink())
+
     def test_installer(self):
-        link = self.base/"claude/skills/murakumo"
+        link = self.base/"claude/skills/kurama"
         cmd = [sys.executable, ROOT/"install.py"]
         for _ in range(2):
             subprocess.run(cmd, capture_output=True, check=True)
