@@ -3,5 +3,6 @@ __pycache__/
 .venv/
 .env*
 .DS_Store
+.kurama/
 .murakumo/
 models.local.json
