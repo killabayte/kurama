@@ -15,11 +15,11 @@ FAMILY=os.environ.get("TEST_FAMILY")
 @unittest.skipUnless(FAMILY, "Set TEST_FAMILY to trusted sibling checkouts")
 class Pipeline(unittest.TestCase):
     def setUp(self):
-        tmp=tempfile.TemporaryDirectory(prefix="murakumo test ")
+        tmp=tempfile.TemporaryDirectory(prefix="kurama test ")
         self.addCleanup(tmp.cleanup)
         self.tmp=Path(tmp.name).resolve()
-        self.env=dict(os.environ, TEST_MURAKUMO=str(self.tmp), MURAKUMO_HOME=str(self.tmp/"data"),
-                      MURAKUMO_FAMILY=str(Path(FAMILY).resolve()), GIT_CONFIG_GLOBAL=os.devnull,
+        self.env=dict(os.environ, TEST_MURAKUMO=str(self.tmp), KURAMA_HOME=str(self.tmp/"data"),
+                      KURAMA_FAMILY=str(Path(FAMILY).resolve()), GIT_CONFIG_GLOBAL=os.devnull,
                       GIT_CONFIG_NOSYSTEM="1", PATH=str(self.tmp)+os.pathsep+os.environ["PATH"])
         for name in ["codex", "claude"]:
             target=self.tmp/name
@@ -39,7 +39,7 @@ class Pipeline(unittest.TestCase):
         return path
 
     def cli(self, *args, task="", code=0):
-        p=subprocess.run([sys.executable, BASE/"murakumo.py", *args], input=task, cwd=self.app,
+        p=subprocess.run([sys.executable, BASE/"kurama.py", *args], input=task, cwd=self.app,
                          text=True, env=self.env, capture_output=True, timeout=45)
         self.assertEqual(code, p.returncode, (p.stdout, p.stderr))
         self.assertNotIn("Traceback", p.stderr)
