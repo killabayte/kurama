@@ -59,7 +59,17 @@ def repo(path):
 
 def home():
     state = Path(os.environ.get("XDG_STATE_HOME", Path.home()/".local/state"))
-    return Path(os.environ.get("MURAKUMO_HOME", state/"murakumo")).expanduser().resolve()
+    for key in ("KURAMA_HOME", "MURAKUMO_HOME"):
+        if key in os.environ:
+            if not os.environ[key]:
+                raise Stop(f"Set {key} to a nonempty directory")
+            return Path(os.environ[key]).expanduser().resolve()
+    current, old = state/"kurama", state/"murakumo"
+    if os.path.lexists(old):
+        if os.path.lexists(current):
+            raise Stop("Two state roots found. Select one with KURAMA_HOME.")
+        return old.resolve()
+    return current.resolve()
 
 
 def project(root):
@@ -76,7 +86,7 @@ def locked(repos):
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise Stop(f"Another Murakumo process is using {root}") from None
+                raise Stop(f"Another Kurama process is using {root}") from None
         yield
 
 
@@ -97,7 +107,7 @@ def validate(config):
 def create(repos, family, config, turns, limit, repairs, local):
     validate(config)
     if any(home().is_relative_to(Path(r)) for r in repos):
-        raise Stop("Choose MURAKUMO_HOME outside all target repositories")
+        raise Stop("Choose KURAMA_HOME outside all target repositories")
     if not turns or any(not isinstance(t, str) or not t.strip() for t in turns):
         raise Stop("Supply at least one nonempty task message")
     if len(set(repos)) != len(repos):
@@ -117,7 +127,7 @@ def create(repos, family, config, turns, limit, repairs, local):
 
 def load(root, name):
     if not re.fullmatch("[0-9a-f]{12}", name):
-        raise Stop("Supply the 12-character run ID printed by Murakumo")
+        raise Stop("Supply the 12-character run ID printed by Kurama")
     path = project(root)/"runs"/name
     state = read(path/"state.json")
     if state["schema"] != 1 or state["repos"][0] != str(root) or state["id"] != name:
