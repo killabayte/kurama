@@ -1,6 +1,8 @@
-# Murakumo · 叢雲
+# Kurama · AI Solution Factory
 
-**A local software factory for DevOps work.** Start with a task in Claude Code or the terminal. Review the plan before implementation. Get an independent acceptance report for the exact result.
+*Nine Skills. One Intelligence.*
+
+Give Kurama a DevOps task in Claude Code or the terminal. It gathers evidence, prepares a plan for your approval and coordinates the work through independent acceptance. The nine skills describe the full roadmap. This release covers the six engineering projects, including Kurama.
 
 [Local setup](#local-setup) · [Claude Code](#use-in-claude-code) · [Terminal](#use-in-a-terminal) · [Design and recovery](docs/design.md) · [Tests](#test)
 
@@ -26,32 +28,40 @@ git clone https://github.com/killabayte/niten.git niten
 git clone https://github.com/killabayte/shinobi.git shinobi
 git clone https://github.com/killabayte/kagami.git kagami
 git clone https://github.com/killabayte/tengu.git tengu
-git clone https://github.com/killabayte/murakumo.git murakumo
+git clone https://github.com/killabayte/kurama.git kurama
 python3 shinobi/install.py
-python3 murakumo/install.py
-python3 murakumo/murakumo.py doctor
+python3 kurama/install.py
+python3 kurama/kurama.py doctor
 ```
 
-Shinobi's installer checks the official Exa plugin and installs it if missing. Complete authentication in Claude Code. Murakumo's installer only links the Claude Code skill into the active configuration. It refuses to replace an unrelated installation. Keep the checkouts in place. Run the same installer with `--uninstall` to remove its link.
+Shinobi's installer checks the official Exa plugin and installs it if missing. Complete authentication in Claude Code. Kurama's installer only links the Claude Code skill into the active configuration. It refuses to replace an unrelated installation. Keep the checkouts in place. Run the same installer with `--uninstall` to remove its link.
 
 The doctor checks paths, local CLI discovery, Exa registration and the Codex catalog. A passing check does not certify provider permissions, model access or Exa login. Use a disposable project without production credentials for your first live run. The shipped tests simulate provider responses.
+
+### Upgrading from Murakumo
+
+Update the remote in your existing checkout with `git remote set-url origin https://github.com/killabayte/kurama.git`. Keep the checkout in place if other tools refer to it. Run `python3 install.py` from the updated checkout for `/kurama`. Existing `/murakumo` links and `python3 murakumo.py` still work. You can explicitly remove an old link with `python3 install.py --legacy --uninstall`.
+
+Kurama reuses a single existing state directory. If both `kurama` and `murakumo` exist under the state root, set `KURAMA_HOME` to the intended one. The new `KURAMA_HOME` and `KURAMA_FAMILY` variables take precedence over their `MURAKUMO_*` equivalents. Finish active work before updating checkouts.
 
 ## Use in Claude Code
 
 Open a trusted Git worktree. Start a fresh Claude Code session after installation.
 
 ```text
-/murakumo Add a staging readiness probe. Keep production unchanged.
+/kurama Add a staging readiness probe. Keep production unchanged.
 ```
 
-Murakumo collects the request and available corrections, runs research and planning, and stops for approval. Review the proposed stages and assumptions. Approve the specific plan in a fresh message or request changes. The Claude Code skill can run the CLI commands on your behalf. The CLI also works directly if the outer client restricts subprocesses or long-running work.
+Kurama collects the request and available corrections, runs research and planning, and stops for approval. Review the proposed stages and assumptions. Approve the specific plan in a fresh message or request changes. The Claude Code skill can run the CLI commands on your behalf. The CLI also works directly if the outer client restricts subprocesses or long-running work.
 
 ## Use in a terminal
 
-From the target worktree set M to the absolute path of the CLI.
+To use the short command, run `python3 install.py --cli` from the Kurama checkout and include `~/.local/bin` in your PATH. Then run `kurama doctor` or `kurama --help` from any directory. The optional CLI installer is independent of the Claude Code link. Remove it with `python3 install.py --cli --uninstall` using the same Python interpreter and checkout.
+
+The commands below also work without installation. From the target worktree, set M to the absolute path of the CLI.
 
 ```sh
-M="$HOME/projects/murakumo/murakumo.py"
+M="$HOME/projects/kurama/kurama.py"
 python3 "$M" run --max-calls 20 <<'TASK'
 Add a staging readiness probe. Keep production unchanged.
 TASK
@@ -93,7 +103,7 @@ After an interruption use status first. If an output was saved, resume reuses it
 ## Test
 
 ```sh
-cd murakumo
+cd kurama
 python3 -m unittest discover -s tests -v
 TEST_FAMILY="$PWD/.." python3 -m unittest discover -s tests -v
 ```
