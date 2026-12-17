@@ -43,7 +43,7 @@ Before starting Niten, Musubi asks Shogun to confirm the live sources again. Aft
 
 ## Durable records
 
-By default the primary worktree's absolute path selects a private directory under `$XDG_STATE_HOME/murakumo`, falling back to `~/.local/state/murakumo`. Set MURAKUMO_HOME to place it elsewhere, outside all targets. Keep the same account, state root and checkout paths when resuming.
+By default the primary worktree's absolute path selects a private directory under `$XDG_STATE_HOME/kurama`, falling back to `~/.local/state/kurama`. Set KURAMA_HOME to place it elsewhere, outside all targets. The original `MURAKUMO_HOME` and the existing `murakumo` state directory are supported. If both default directories exist, select one explicitly with KURAMA_HOME. Keep the same account, state root and checkout paths when resuming.
 
 Each run stores state.json, original task.md, the pinned Kagami model configuration, research records, per-call receipts and successful Markdown reports. The Shogun directory and Niten snapshots stay in their original location under the primary worktree. Musubi refers to those artifacts by path. A status result reflects the last recorded event. A fresh verify command checks current Niten completion before making a new claim.
 
@@ -54,7 +54,7 @@ Before dispatch, Musubi locks all target worktrees in a stable order and reserve
 - Use trusted, dedicated development worktrees. Provider tools are subject to their normal permissions. The Niten lead requests local edit permission. Shell checks may require separately configured permissions. No automatic grant for arbitrary shell commands. A prompt is not a sandbox. Keep production credentials and deployment access outside the workspace.
 - Task text, findings, model responses and local file excerpts may be stored in plaintext or sent to the configured providers. The Shinobi credential filter is best effort. Redact sensitive data before input. Do not share state directories. Clean up related provider sessions and native run artifacts according to retention policy.
 - Global options --family and --models must precede the subcommand. Runs persist their family path and model settings. The trusted sibling code itself can change on disk. Avoid updating dependencies mid-run.
-- Tengu is separate. The optimize command opens an interactive Claude session with the Tengu pair selected by its launcher. Tengu checks its existing targets, including itself. Its schedule, target set and independent Codex verdict logic remain in that project. Murakumo installs no scheduler.
+- Tengu is separate. The optimize command opens an interactive Claude session with the Tengu pair selected by its launcher. Tengu checks its existing targets, including itself. Its schedule, target set and independent Codex verdict logic remain in that project. Kurama installs no scheduler.
 - V1 provides local foreground execution. No autonomous deployment, queue service, dashboard, ticket integration, remote publication, parallel execution or rollback daemon is included.
 
 ## Tested integration baseline
