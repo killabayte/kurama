@@ -1,4 +1,4 @@
-"""Murakumo V1. Run in the primary Git worktree."""
+"""Kurama V1. Run in the primary Git worktree."""
 import argparse
 import json
 import os
@@ -22,8 +22,8 @@ def positive(text):
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="murakumo", description=__doc__)
-    p.add_argument("--family", type=Path, default=os.getenv("MURAKUMO_FAMILY", ROOT.parent),
+    p = argparse.ArgumentParser(prog="kurama", description=__doc__)
+    p.add_argument("--family", type=Path, default=os.getenv("KURAMA_FAMILY", os.getenv("MURAKUMO_FAMILY", ROOT.parent)),
                    help="trusted parent of the five sibling checkouts, used for new runs")
     p.add_argument("--models", type=Path, default=ROOT/"models.json")
     cmd = p.add_subparsers(dest="action", required=True)
