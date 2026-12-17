@@ -313,7 +313,7 @@ class Engine:
         s.update(verdict=verdict, findings=data)
         if verdict == "PASS":
             result = self.path/f"result-{len(s['calls'])}.md"
-            lines = ["# Murakumo · "+s["id"], "", "PASS", "", "Plan — "+s["plan"]+"/plan.md",
+            lines = ["# Kurama · "+s["id"], "", "PASS", "", "Plan — "+s["plan"]+"/plan.md",
                      "Approval — "+s["approval"], "", "## Acceptance", ""]
             for c in checks:
                 lines.extend([f"- {criteria[c['id']-1]} — {c['evidence']}"])
