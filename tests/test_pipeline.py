@@ -1,0 +1,218 @@
+"""Use real sibling checkouts. Neither provider nor a network connection is required."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+BASE=Path(__file__).resolve().parents[1]
+FAMILY=os.environ.get("TEST_FAMILY")
+
+
+@unittest.skipUnless(FAMILY, "Set TEST_FAMILY to trusted sibling checkouts")
+class Pipeline(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory(prefix="murakumo test ")
+        self.addCleanup(tmp.cleanup)
+        self.tmp=Path(tmp.name).resolve()
+        self.env=dict(os.environ, TEST_MURAKUMO=str(self.tmp), MURAKUMO_HOME=str(self.tmp/"data"),
+                      MURAKUMO_FAMILY=str(Path(FAMILY).resolve()), GIT_CONFIG_GLOBAL=os.devnull,
+                      GIT_CONFIG_NOSYSTEM="1", PATH=str(self.tmp)+os.pathsep+os.environ["PATH"])
+        for name in ["codex", "claude"]:
+            target=self.tmp/name
+            shutil.copyfile(BASE/"tests/provider.py", target)
+            target.chmod(0o700)
+            self.assertTrue(os.access(target, os.X_OK), "The temporary CLI must be executable")
+            self.assertEqual(shutil.which(name, path=self.env["PATH"]), str(target))
+        self.app=self.project("app")
+
+    def project(self, name):
+        path=self.tmp/name
+        path.mkdir()
+        (path/"values.yaml").write_text("ready: false\n")
+        for args in (["init", "-q"], ["add", "values.yaml"],
+                     ["-c", "user.name=Local", "-c", "user.email=test@example.org", "commit", "-qm", "fixture"]):
+            subprocess.run(["git", "-C", path, *args], check=True, env=self.env)
+        return path
+
+    def cli(self, *args, task="", code=0):
+        p=subprocess.run([sys.executable, BASE/"murakumo.py", *args], input=task, cwd=self.app,
+                         text=True, env=self.env, capture_output=True, timeout=45)
+        self.assertEqual(code, p.returncode, (p.stdout, p.stderr))
+        self.assertNotIn("Traceback", p.stderr)
+        return json.loads(p.stdout) if p.stdout else p.stderr
+
+    def events(self):
+        return (self.tmp/"calls").read_text().splitlines()
+
+    def plan(self, *args):
+        out=self.cli("run", *args, task="Enable readiness")
+        self.assertEqual(out["phase"], "awaiting_approval")
+        self.assertEqual((self.app/"values.yaml").read_text(), "ready: false\n")
+        self.assertIsNone(out["approval"])
+        return out["id"], out["approval_key"]
+
+    def ready(self, *args):
+        key, pin=self.plan(*args)
+        self.assertEqual(self.cli("approve", key, pin)["phase"], "ready")
+        return key
+
+    def test_all(self):
+        self.env["TWO"]="1"
+        self.assertTrue(self.cli("doctor")["ready"])
+        run=self.ready("--repo", self.project("ops"), "--local")
+        out=self.cli("implement", run)
+        self.assertEqual(out["phase"], "done")
+        self.assertTrue(Path(out["result"]).is_file())
+        verdict=json.loads((Path(out["run_dir"])/"state.json").read_text())["findings"]
+        self.assertRegex(verdict["result_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(self.events(), ["shinobi", "shogun", "review-plan", "work", "review-1",
+                                        "work", "review-2", "review-final", "blind", "inspect"])
+        self.assertEqual(self.cli("budget", run)["reserved_calls"], 10)
+        self.assertEqual(self.cli("resume", run)["phase"], "done")
+        self.assertEqual(len(self.events()), 10)
+        self.assertEqual(self.cli("list")[0]["id"], run)
+        self.cli("verify", run)
+        self.assertEqual(self.events().count("blind"), 2)
+
+    def test_gate_and_drift(self):
+        run, pin=self.plan()
+        self.cli("approve", run, "wrong", code=2)
+        self.cli("implement", run, code=2)
+        self.cli("resume", run)
+        self.assertNotIn("work", self.events())
+        self.cli("approve", run, pin)
+        (self.app/"values.yaml").write_text("changed\n")
+        self.assertIn("inputs changed", self.cli("resume", run, code=2))
+        self.assertNotIn("work", self.events())
+
+    def test_budget(self):
+        run=self.ready("--max-calls", "6")
+        self.assertIn("budget", self.cli("resume", run, code=2))
+        self.assertNotIn("blind", self.events())
+        self.assertEqual(self.cli("resume", run, "--extend", "2")["verdict"], "PASS")
+        self.assertEqual(self.events().count("work"), 1)
+
+    def test_interruption(self):
+        run=self.ready()
+        self.env["BREAK_WORK"]="1"
+        self.cli("resume", run, code=2)
+        del self.env["BREAK_WORK"]
+        self.assertIn("Interrupted", self.cli("resume", run, code=2))
+        self.assertEqual(self.events().count("work"), 1)
+        self.assertEqual(self.cli("resume", run, "--retry")["phase"], "done")
+        self.assertEqual(self.cli("budget", run)["reserved_calls"], 9)
+
+    def test_repair(self):
+        run=self.ready()
+        (self.tmp/"verdict").write_text("IMPLEMENTATION_DEFECT")
+        out=self.cli("resume", run)
+        self.assertEqual(out["phase"], "done")
+        self.assertEqual(out["repairs"], 1)
+        self.assertEqual(self.events().count("work"), 2)
+        self.assertEqual(self.events().count("review-final"), 2)
+
+    def test_redraft(self):
+        run=self.ready()
+        (self.tmp/"verdict").write_text("PLAN_DEFECT")
+        out=self.cli("resume", run)
+        self.assertEqual(out["phase"], "awaiting_approval")
+        self.assertIsNone(out["approval"])
+        self.assertEqual(self.events().count("shogun"), 2)
+        self.assertEqual(self.events().count("shinobi"), 1)
+
+    def test_research_gap(self):
+        run=self.ready()
+        (self.tmp/"verdict").write_text("RESEARCH_GAP")
+        out=self.cli("resume", run)
+        self.assertEqual(out["phase"], "awaiting_approval")
+        self.assertEqual(self.events().count("shinobi"), 2)
+        self.assertEqual(self.events().count("work"), 1)
+
+    def test_conflict(self):
+        run=self.ready()
+        (self.tmp/"verdict").write_text("REQUIREMENT_CONFLICT")
+        self.assertEqual(self.cli("resume", run, code=2)["phase"], "needs_input")
+        self.assertEqual(self.cli("resume", run, code=2)["phase"], "needs_input")
+        out=self.cli("clarify", run, task="Only staging.")
+        self.assertEqual(out["phase"], "awaiting_approval")
+        self.assertIn("Only staging.", (Path(out["plan"])/"context.md").read_text())
+
+    def test_research_only(self):
+        row=self.cli("research", "--turns", task=json.dumps(["Enable readiness", "Staging only."]))
+        self.assertEqual(self.events(), ["shinobi"])
+        self.assertEqual(self.cli("resume", row["id"])["phase"], "awaiting_approval")
+
+    def test_no_exa(self):
+        self.env["NO_EXA"]="1"
+        self.assertIn("exa@", self.cli("run", task="Research", code=2))
+        self.assertFalse((self.tmp/"calls").exists())
+
+    def test_loop(self):
+        run=self.ready("--max-repairs", "0")
+        self.env["DECISION"]="revise"
+        self.assertEqual(self.cli("resume", run, code=2)["phase"], "needs_input")
+        self.assertEqual(self.events().count("work"), 1)
+        self.assertNotIn("blind", self.events())
+
+    def test_optimize(self):
+        self.cli("optimize")
+        self.assertTrue((self.tmp/"tengu").exists())
+
+    def test_committed_final_receipt_recovery(self):
+        run=self.ready("--max-calls", "6")
+        self.cli("resume", run, code=2)
+        out=self.cli("status", run)
+        folder=Path(out["run_dir"])
+        path=folder/"state.json"
+        # Recreate the crash window between a durable Niten response and local receipt.
+        data=json.loads(path.read_text())
+        self.assertEqual(data["phase"], "verify")
+        data.update(phase="code_review", pending=5)
+        data["calls"][5]["status"]="reserved"
+        (folder/"call-5.json").unlink()
+        path.write_text(json.dumps(data))
+        row=self.cli("resume", run, "--retry", "--extend", "2")
+        self.assertEqual(row["phase"], "done")
+        self.assertEqual(self.events().count("review-final"), 1)
+        self.assertEqual(row["reserved_calls"], 8)
+
+    def test_secret_preflight(self):
+        self.assertIn("credential", self.cli("run", task="password=exampleDummy0000", code=2))
+        self.assertEqual(self.cli("list"), [])
+        self.assertFalse((self.tmp/"calls").exists())
+
+    def test_blocked(self):
+        run=self.ready()
+        (self.tmp/"verdict").write_text("BLOCKED")
+        row=self.cli("resume", run, code=2)
+        self.assertEqual(row["phase"], "needs_input")
+        self.assertEqual(self.cli("resume", run, "--retry")["phase"], "done")
+        self.assertEqual(self.events().count("work"), 1)
+
+    def test_edited_plan_invalidates_key(self):
+        run, key=self.plan()
+        folder=Path(self.cli("status", run)["plan"])
+        (folder/"plan.md").write_text("## Stage 1: Changed scope")
+        self.assertIn("changed", self.cli("approve", run, key, code=2))
+        self.assertNotIn("work", self.events())
+
+    def test_verify_only_does_not_edit(self):
+        run=self.ready()
+        self.cli("resume", run)
+        (self.tmp/"verdict").write_text("IMPLEMENTATION_DEFECT")
+        out=self.cli("verify", run, code=1)
+        self.assertEqual(out["phase"], "work")
+        self.assertEqual(self.events().count("work"), 1)
+        self.assertIsNone(out["result"])
+
+    def test_stale_worktree(self):
+        run=self.ready()
+        self.cli("resume", run)
+        (self.app/"values.yaml").write_text("ready: changed\n")
+        self.assertIn("no longer reports complete", self.cli("verify", run, code=2))
+        self.assertEqual(self.events().count("blind"), 1)
+        self.assertNotEqual(self.cli("status", run)["phase"], "done")
