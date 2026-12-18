@@ -88,8 +88,8 @@ Check before you commit. `verify ID` checks a complete result again and stops be
 | Stage | Requested profile in [models.json](models.json) |
 | --- | --- |
 | Shinobi research | Claude Opus 5.5 · xhigh |
-| Shogun plan and review | Claude Opus 5.5 · high + Codex Astra 6.3 · xhigh |
-| Niten implementation and review | Claude Opus 5.5 · high + Codex Astra 6.3 · xhigh |
+| Shogun plan and review | Claude Opus 5.5 · xhigh + Codex Astra 6.3 · xhigh |
+| Niten implementation and review | Claude Opus 5.5 · xhigh + Codex Astra 6.3 · xhigh |
 | Kagami acceptance | Codex Astra 6.3 · max, two turns in one new thread |
 
 | Option | Effect |
