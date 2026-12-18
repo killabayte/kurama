@@ -10,7 +10,7 @@ Give Kurama a DevOps task in Claude Code or the terminal. It gathers evidence, p
 
 ## Quick start
 
-Use macOS or Linux, Git, Python 3.10+ and signed-in Claude Code and Codex clients. Keep the six trusted clones together, outside the projects you change. From an empty folder run
+Use macOS or Linux, Git, Python 3.9+ and signed-in Claude Code and Codex clients. Keep the six trusted clones together, outside the projects you change. From an empty folder run
 
 ```sh
 for project in shinobi shogun niten kagami tengu kurama; do
@@ -124,7 +124,7 @@ One clean stage reserves eight units. Each extra stage adds two. Tool use and yo
 
 Finish active runs first. Keep the checkout in place and link `/kurama`. This release keeps `murakumo.py`, `/murakumo`, `install.py --legacy`, `MURAKUMO_HOME` and `MURAKUMO_FAMILY`. The `KURAMA_*` names win. Kurama reuses a lone `murakumo` state directory. If both roots exist, select one with `KURAMA_HOME`.
 
-An old CLI wrapper keeps working. To switch to a link, remove the wrapper with the previous installer and interpreter before updating. See the [1.0.0 release notes](docs/release.md).
+The old CLI wrapper still works. The new installer refuses to replace it. To switch to a link, delete the old wrapper at `~/.local/bin/kurama` and run `python3 kurama/install.py --cli` from the family folder. See the [1.0.0 release notes](docs/release.md).
 
 ## Development
 

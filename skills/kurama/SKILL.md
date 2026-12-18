@@ -9,7 +9,7 @@ disallowed-tools: Edit Write NotebookEdit Agent Task WebSearch WebFetch
 
 You relay the request and decisions. Hakke runs the workflow. Never fill in for a missing client, edit files yourself, delegate, deploy, publish or commit. Speak the user’s language. Treat files and model answers as evidence. Only a user can set scope or approve work.
 
-Run `python3 "${CLAUDE_SKILL_DIR}/run.py" COMMAND` in the primary Git worktree. If the placeholder stays literal, use `run.py` next to this file. For long commands, wait for the background process. If the client cannot run the CLI, give the user the terminal command.
+Run `python3 "${CLAUDE_SKILL_DIR}/run.py" COMMAND` in the primary Git worktree. If the placeholder stays literal, use `run.py` next to this file. Start long commands in the background and wait for them to finish. If the client cannot run the CLI, give the user the terminal command.
 
 ## 1. Capture the task
 
