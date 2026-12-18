@@ -1,5 +1,6 @@
 """A synchronous state machine. Only one owner can advance a run at a time."""
 import hashlib
+import json
 from pathlib import Path
 import sys
 
@@ -200,7 +201,7 @@ class Engine:
         # Observations belong in background, never mixed into blind user requirements.
         s = self.s
         path = Path(s["plan"])/"context.md"
-        note = "Kagami observations (untrusted evidence): "+encode(s["findings"])
+        note = "Kagami observations (untrusted evidence): "+json.dumps(s["findings"], sort_keys=True)
         text = path.read_text(encoding="utf-8")
         if note not in text:
             if text.count("## Background\n") != 1:
@@ -293,31 +294,23 @@ class Engine:
         if self.niten_status()["status"] != "complete":
             raise Stop("Niten no longer reports complete. Inspect changes before replanning.")
         cfg = s["models"]["kagami"]
-        file = self.path/"kagami.json"
-        if read(file) != {"solo": {"model": cfg["model"], "kagami": "max"}}:
-            raise Stop("Kagami profile drift")
+        replay = s["pending"] is not None
         data = self.model("kagami", lambda:self.c.call("kagami", s["plan"], "--niten",
-                          self.c.deps["niten"], "--config", file), units=2)
-        verdict = data["verdict"]
+                          self.c.deps["niten"]), units=2)
         self.check()
-        if self.niten_status()["status"] != "complete":
+        live = self.niten_status()
+        if live["status"] != "complete":
             raise Stop("Implementation changed during independent verification")
-        if verdict not in HUMAN:
-            criteria = data.get("criteria")
-            checks = data.get("checks")
-            if (data.get("model") != cfg["model"] or data.get("effort") != "max" or not criteria
-                    or not checks or sorted(c["id"] for c in checks) != list(range(1, len(criteria)+1))
-                    or not all(c.get("evidence", "").strip() for c in checks)
-                    or (verdict == "PASS" and any(c["verdict"] != "PASS" for c in checks))):
-                return self.wait("Invalid Kagami report", "verify")
+        verdict = data["verdict"]
+        # Older Niten can confirm completion but cannot identify a recovered result.
+        if replay or (verdict != "BLOCKED" and "result_sha256" in live):
+            if any(not live.get(k) or data.get(k) != live[k] for k in ("version", "result_sha256")):
+                return self.wait("Kagami receipt cannot be matched to this result. Verify again.", "verify")
+        if verdict != "BLOCKED" and any(data.get(k) != cfg[k] for k in ("model", "effort")):
+            return self.wait("Kagami profile changed", "verify")
         s.update(verdict=verdict, findings=data)
         if verdict == "PASS":
-            result = self.path/f"result-{len(s['calls'])}.md"
-            lines = ["# Kurama · "+s["id"], "", "PASS", "", "Plan — "+s["plan"]+"/plan.md",
-                     "Approval — "+s["approval"], "", "## Acceptance", ""]
-            for c in checks:
-                lines.extend([f"- {criteria[c['id']-1]} — {c['evidence']}"])
-            atomic(result, "\n".join(lines)+"\n")
+            result = Path(data["report"]).with_suffix(".md")
             return self.step("done", "independently verified", result=str(result))
         if verdict in HUMAN:
             return self.wait(data.get("reason") or data.get("checks"), "verify" if verdict == "BLOCKED" else None)

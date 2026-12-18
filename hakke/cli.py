@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from .clients import invoke, plugin, required, screen, tools
+from .clients import plugin, required, screen, tools
 from .engine import Engine, budget, report
 from .store import ROOT, Stop, create, load, locked, project, read, repo, save, validate
 
@@ -23,13 +23,15 @@ def positive(text):
 
 def parser():
     p = argparse.ArgumentParser(prog="kurama", description=__doc__)
+    p.add_argument("--version", action="version", version="Kurama 1.0.0")
     p.add_argument("--family", type=Path, default=os.getenv("KURAMA_FAMILY", os.getenv("MURAKUMO_FAMILY", ROOT.parent)),
                    help="trusted parent of the five sibling checkouts, used for new runs")
     p.add_argument("--models", type=Path, default=ROOT/"models.json")
     cmd = p.add_subparsers(dest="action", required=True)
-    cmd.add_parser("doctor", help="check dependencies without starting a model")
+    check = cmd.add_parser("doctor", help="check dependencies without starting a model")
+    check.add_argument("--local", action="store_true", help="skip the Exa check")
     cmd.add_parser("list", help="list local runs for this worktree")
-    cmd.add_parser("optimize", help="open an independent interactive Tengu review")
+    cmd.add_parser("optimize", help="show how to start a native /tengu review")
     for name in NEW:
         c = cmd.add_parser(name, help="read task on stdin and stop after research" if name == "research"
                            else "read task on stdin and stop for plan approval")
@@ -49,64 +51,34 @@ def parser():
     return p
 
 
-def doctor(family, models):
+def doctor(family, models, local):
     config = read(models)
     validate(config)
     deps = tools(family)
-    missing = [str(p) for p in deps.values() if not p.is_file()]
-    for path in (deps["shinobi"].with_name("sources.py"), deps["shinobi"].with_name("report.py"),
-                 deps["shogun"].with_name("plan-standard.md"),
-                 deps["niten"].with_name("snapshot.py"), deps["niten"].with_name("verdict.schema.json"),
-                 deps["shinobi"].parents[1]/"SKILL.md", family/"kagami/skills/kagami/SKILL.md",
-                 family/"tengu/frontier.json"):
-        if not path.is_file():
-            missing.append(str(path))
+    missing = [str(p) for key, p in deps.items() if not p.is_file() and not (local and key == "exa")]
     clients = {name:shutil.which(name) for name in ("git", "claude", "codex")}
     errors = []
-    try:
-        plugin(deps["exa"])
-    except (OSError, ValueError, Stop, subprocess.SubprocessError) as exc:
-        errors.append("Exa check failed. "+str(exc))
-    if clients["codex"]:
+    if not local and clients["claude"]:
         try:
-            data = invoke(["codex", "debug", "models"], family, os.environ, timeout=30)
-            available = {m["slug"]:{level["effort"] for level in m["supported_reasoning_levels"]}
-                         for m in data["models"]}
-            for name in ("shogun", "niten", "kagami"):
-                cfg = config[name]
-                model = cfg.get("reviewer", cfg["model"])
-                effort = cfg.get("reviewer_effort", cfg["effort"])
-                if effort not in available.get(model, ()):
-                    errors.append(f"{name} requires {model} {effort}, absent from this catalog")
-        except (KeyError, OSError, Stop, subprocess.SubprocessError) as exc:
-            errors.append("Codex catalog unavailable. "+str(exc))
-    return {"ready": not missing and all(clients.values()) and not errors,
+            plugin(deps["exa"])
+        except (OSError, ValueError, Stop, subprocess.SubprocessError) as exc:
+            errors.append("Exa check failed. "+str(exc))
+    return {"ready": not missing and all(clients.values()) and not errors, "local": local,
             "missing": missing, "clients": clients, "errors": errors, "models": config,
-            "scope": "Local dependencies and catalog only. Provider authentication untested."}
-
-
-def optimize(family):
-    helper = required(tools(family)["tengu"])
-    pair = invoke([sys.executable, helper, "--show"], family, os.environ)
-    if pair["claude_effort"] != "max" or pair["codex_effort"] not in ("max", "ultra"):
-        raise Stop("Tengu needs two frontier models at maximum effort")
-    skill = family/"tengu/skills/tengu/SKILL.md"
-    prompt = ("Run the following independent review in the current family directory. "
-              "Only use public and local evidence. Do not publish or edit any target.\n"+
-              skill.read_text(encoding="utf-8").replace("$"+"{CLAUDE_SKILL_DIR}", str(skill.parent)))
-    env = {**os.environ, "TENGU_PAIR": json.dumps(pair), "CLAUDE_CODE_EFFORT_LEVEL": "max"}
-    subprocess.run(["claude", "--model", pair["claude"], "--effort", "max", "--disallowedTools",
-                    "Agent,Task", "--", prompt], cwd=family, env=env, check=True)
-    return {"status": "interactive Tengu session ended"}
+            "scope": "Delivery dependencies only. Authentication and model access untested."}
 
 
 def execute(args):
     action = args.action
     family = args.family.expanduser().resolve()
+    local = getattr(args, "local", False) or os.getenv("SHINOBI_OFFLINE") == "1"
     if action == "doctor":
-        return doctor(family, args.models)
+        return doctor(family, args.models, local)
     if action == "optimize":
-        return optimize(family)
+        required(family/"tengu/skills/tengu/SKILL.md")
+        return {"cwd": str(family), "next": "Link Tengu with python3 tengu/install.py if needed. "
+                "Open Claude Code here and enter the prompt yourself.",
+                "prompt": "/tengu Review the family using only local clones and public sources. Proposals only."}
     root = str(repo(Path.cwd()))
     if action == "list":
         runs = [read(p) for p in (project(root)/"runs").glob("*/state.json")]
@@ -121,7 +93,7 @@ def execute(args):
             raise Stop("Use a nonnegative repair limit")
         screen(family, turns)
         targets = [root]+[str(repo(p)) for p in args.repo]
-        folder = create(targets, family, read(args.models), turns, args.max_calls, args.max_repairs, args.local)
+        folder = create(targets, family, read(args.models), turns, args.max_calls, args.max_repairs, local)
         args.id = folder.name
         print("Run "+folder.name, file=sys.stderr, flush=True)
     folder, state = load(root, args.id)

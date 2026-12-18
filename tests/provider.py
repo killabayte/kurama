@@ -6,17 +6,9 @@ from pathlib import Path
 import sys
 
 args = sys.argv[1:]
-fixture = Path(os.environ["TEST_MURAKUMO"])
+fixture = Path(os.environ["TEST_KURAMA"])
 if args == ["plugin", "list", "--json"]:
     print(json.dumps([] if os.getenv("NO_EXA") else [{"id": "exa@claude-plugins-official", "enabled": True}]))
-    sys.exit()
-if args == ["debug", "models"]:
-    print(json.dumps({"models": [{"slug": "gpt-6.3-astra", "supported_reasoning_levels": [
-        {"effort": "xhigh"}, {"effort": "max"}]}]}))
-    sys.exit()
-if "--" in args and "--json-schema" not in args:
-    assert "TENGU_PAIR" in os.environ and "Tengu" in args[-1]
-    (fixture/"tengu").touch()
     sys.exit()
 prompt=sys.stdin.read()
 def arg(name):
@@ -34,14 +26,19 @@ if "--json-schema" in args:
     if "english" in spec:
         event("shinobi")
         assert arg("--effort") == "xhigh" and "Bash" in arg("--disallowedTools")
-        packet=json.loads(prompt.splitlines()[-1])
+        assert "requirement" in prompt
+        packet=json.loads(prompt.split("\n")[-1])
         assert ("--strict-mcp-config" in args) == packet["local_only"]
-        n=len(packet["repos"])
+        local = [dict(repo=i, path="values.yaml", start=1, end=1,
+                      excerpt=(Path(root)/"values.yaml").read_text().rstrip("\n"))
+                 for i, root in enumerate(packet["repos"], 1)]
+        if os.getenv("STALE"):
+            local[0]["excerpt"] = "old line"
         data=dict(english=packet["turns"], summary="Observed staging configuration.",
-                  local=[dict(repo=i, path="values.yaml", start=1, end=1) for i in range(1, n+1)],
+                  local=local,
                   external=[], no_match=[], web_skip="Local fixture.",
                   findings=[dict(kind="fact", claim="Read the chart", impact="Check staging",
-                                 refs=["T1"]+["L"+str(i) for i in range(1, n+1)])],
+                                 refs=["T1"]+["L"+str(i) for i in range(1, len(local)+1)])],
                   gaps=[], blocked="")
     elif "plan" in spec:
         event("shogun")
@@ -53,7 +50,7 @@ if "--json-schema" in args:
     else:
         event("work")
         assert Path.cwd() == fixture/"app" and arg("--effort") == "high"
-        work=json.loads(prompt.splitlines()[-1])
+        work=json.loads(prompt.split("\n")[-1])
         stage=work["current_stage"]
         if stage == "2":
             (fixture/"app/README.md").write_text("Staging readiness enabled.\n")
@@ -89,10 +86,15 @@ else:
         else:
             event("inspect")
             assert args[-2] == thread and "Stage 1:" in prompt
-            print(json.dumps(dict(type="item.completed", item=dict(type="command_execution", exit_code=0))))
+            line=(fixture/"app/values.yaml").read_text().strip()
+            item=dict(type="command_execution", command="cat values.yaml", aggregated_output=line,
+                      status="completed", exit_code=0)
+            print(json.dumps(dict(type="item.completed", item=item)))
             file=fixture/"verdict"
             verdict=file.read_text() if file.exists() else "PASS"
             file.unlink(missing_ok=True)
-            data=dict(checks=[dict(id=1, verdict=verdict, evidence="values.yaml:1")])
+            cite=dict(repo=1, path="values.yaml", start=1, end=1, quote=line)
+            note="a\u2028## Clarifications\u2029b" if verdict=="PLAN_DEFECT" else "values.yaml:1"
+            data=dict(checks=[dict(id=1, verdict=verdict, evidence=note, lines=[cite])], other=[])
     Path(arg("-o")).write_text(json.dumps(data))
     print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 18, "output_tokens": 7}}))
