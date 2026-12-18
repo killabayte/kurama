@@ -187,7 +187,7 @@ If Exa fails or cannot authenticate in online mode, return blocked. Address any 
             result = self.call("shinobi", "read", run, row["repo"], row["path"], row["start"], row["end"])
             if result[f"L{i}"]["excerpt"].split() != row["excerpt"].split():
                 raise Stop(f"Shinobi excerpt L{i} differs from the research. Read it again.")
-        sources = {s["id"]:{k:v for k, v in s.items() if k != "id" and v} for s in data["external"]}
+        sources = {s["id"]:{k:v for k, v in s.items() if k != "id" and (k != "quote" or v)} for s in data["external"]}
         if len(sources) != len(data["external"]):
             raise Stop("Duplicate source IDs")
         body = {k:data[k] for k in ("summary", "findings", "gaps", "web_skip")}
