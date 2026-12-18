@@ -44,14 +44,14 @@ if "--json-schema" in args:
                   gaps=[], blocked="")
     elif "plan" in spec:
         event("shogun")
-        assert arg("--effort") == "high"
+        assert arg("--effort") == "xhigh"
         plan="## Stage 1: Set readiness\nCheck: read values. Expect: enabled.\n"
         if os.getenv("TWO"):
             plan += "## Stage 2: Document it\nCheck: read documentation. Expect: accurate.\n"
         data=dict(plan=plan, message="Final draft", requests=[])
     else:
         event("work")
-        assert Path.cwd() == fixture/"app" and arg("--effort") == "high"
+        assert Path.cwd() == fixture/"app" and arg("--effort") == "xhigh"
         work=json.loads(prompt.split("\n")[-1])
         stage=work["current_stage"]
         if stage == "2":

@@ -1,6 +1,6 @@
 {
   "shinobi": {"model": "claude-opus-5-5", "effort": "xhigh"},
-  "shogun": {"model": "claude-opus-5-5", "effort": "high", "reviewer": "gpt-6.3-astra", "reviewer_effort": "xhigh"},
-  "niten": {"model": "claude-opus-5-5", "effort": "high", "reviewer": "gpt-6.3-astra", "reviewer_effort": "xhigh"},
+  "shogun": {"model": "claude-opus-5-5", "effort": "xhigh", "reviewer": "gpt-6.3-astra", "reviewer_effort": "xhigh"},
+  "niten": {"model": "claude-opus-5-5", "effort": "xhigh", "reviewer": "gpt-6.3-astra", "reviewer_effort": "xhigh"},
   "kagami": {"model": "gpt-6.3-astra", "effort": "max"}
 }
