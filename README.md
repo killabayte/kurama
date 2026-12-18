@@ -26,6 +26,8 @@ Open a fresh Claude Code session in a disposable target worktree.
 
 Read the plan and assumptions. Approve that plan in a fresh message or ask for changes. Say when to implement it.
 
+Before implementation, allow the plan's check commands in the target's `.claude/settings.local.json`, for example `"permissions": {"allow": ["Bash(make test)"]}`. The Niten lead runs with `acceptEdits`. A check without a rule stops the run at `needs_input`.
+
 The installer only links the skill under `$CLAUDE_CONFIG_DIR/skills` or `~/.claude/skills`. Keep the clone in place. Use `python3 kurama/install.py --cli` to link `kurama` in `~/.local/bin` on your PATH. Add `--uninstall` to either command to remove its link.
 
 For public research, install the official Exa plugin with `claude plugin install exa@claude-plugins-official`, enable it and sign in. Run `doctor` without `--local`. It checks paths and plugin registration. Verify model access and authentication separately.

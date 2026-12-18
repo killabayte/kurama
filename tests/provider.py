@@ -29,6 +29,8 @@ if "--json-schema" in args:
         assert "requirement" in prompt
         packet=json.loads(prompt.split("\n")[-1])
         assert ("--strict-mcp-config" in args) == packet["local_only"]
+        if packet["last_rejection"]:
+            event("rejection: " + packet["last_rejection"])
         local = [dict(repo=i, path="values.yaml", start=1, end=1,
                       excerpt=(Path(root)/"values.yaml").read_text())
                  for i, root in enumerate(packet["repos"], 1)]
