@@ -51,11 +51,5 @@ jobs:
           ref: d493b188c8e357f09c563071aa4d5a276dc7cd18
           path: kagami
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: killabayte/tengu
-          ref: 1e234bddeea4e1890eeae9b5600198d0709be572
-          path: tengu
-          persist-credentials: false
       - run: make test-family
         working-directory: kurama

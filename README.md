@@ -120,13 +120,7 @@ One clean stage reserves eight units. Each extra stage adds two. Tool use and yo
 | **Kurama** | Runs the whole chain, with your approval of the plan |
 | [Tengu](https://github.com/killabayte/tengu) | Periodic review of all of the above |
 
-`kurama optimize` prints a local and public review prompt. Start `/tengu` yourself in the family folder. Tengu owns its profile and costs. Nothing runs on a schedule.
-
-## Upgrading from Murakumo
-
-Finish active runs first. Keep the checkout in place and link `/kurama`. This release keeps `murakumo.py`, `/murakumo`, `install.py --legacy`, `MURAKUMO_HOME` and `MURAKUMO_FAMILY`. The `KURAMA_*` names win. Kurama reuses a lone `murakumo` state directory. If both roots exist, select one with `KURAMA_HOME`.
-
-The old CLI wrapper still works. The new installer refuses to replace it. To switch to a link, delete the old wrapper at `~/.local/bin/kurama` and run `python3 kurama/install.py --cli` from the family folder. See the [1.0.0 release notes](docs/release.md).
+Start `/tengu` yourself in the family folder. Tengu owns its profile and costs. Nothing runs on a schedule.
 
 ## Development
 

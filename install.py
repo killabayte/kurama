@@ -8,17 +8,14 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--uninstall", action="store_true")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--cli", action="store_true", help="manage ~/.local/bin/kurama")
-    mode.add_argument("--legacy", action="store_true", help="manage /murakumo")
+    parser.add_argument("--cli", action="store_true", help="manage ~/.local/bin/kurama")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     if args.cli:
         link, target = Path.home()/".local/bin/kurama", root/"kurama.py"
     else:
-        name = "murakumo" if args.legacy else "kurama"
         config = Path(os.getenv("CLAUDE_CONFIG_DIR", "~/.claude")).expanduser()
-        link, target = config/"skills"/name, root/"skills"/name
+        link, target = config/"skills/kurama", root/"skills/kurama"
     if link.is_symlink() and link.resolve() == target:
         if args.uninstall:
             link.unlink()

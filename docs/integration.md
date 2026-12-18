@@ -14,9 +14,8 @@ Run `python3 kurama.py [--family DIR] [--models FILE] COMMAND` from the primary 
 | `clarify ID` | Append one user message from stdin, retire approval and restart research. |
 | `resume ID [--retry] [--extend N]` | Continue through the next gate. Retry acknowledges partial effects. Extend adds call units. |
 | `verify ID` | Check a completed Niten result. Save the route without performing a repair. |
-| `optimize` | Return `cwd`, `next` and a native `/tengu` prompt. No session starts. |
 
-Creation flags are `--local`, repeatable `--repo PATH`, `--max-calls N` and `--max-repairs N`. [Defaults and migration](../README.md#settings) apply to new runs. Runs retain the family path and requested profiles.
+Creation flags are `--local`, repeatable `--repo PATH`, `--max-calls N` and `--max-repairs N`. [Defaults](../README.md#settings) apply to new runs. Runs retain the family path and requested profiles.
 
 Read JSON on stdout. Progress and errors go to stderr. A run response includes `id`, `phase`, `next`, `run_dir`, `report` (research), `plan` (directory), `approval_key` at approval, `verdict`, `result`, `reason`, `pending` and limits. Paths can be null. Treat only `phase=done` and `verdict=PASS` as recorded acceptance. Never infer current delivery from a saved status.
 
@@ -30,7 +29,6 @@ Exit 0 includes ordinary stops. Standalone verification exits 1 for a repair rou
 | [Shogun](https://github.com/killabayte/shogun) | Set planner and reviewer variables at handoff. Call `draft`, `review`, `status`, `stats --json`. Bind the review ID, digest and [handoff files](design.md). Put verifier observations only in Background. |
 | [Niten](https://github.com/killabayte/niten) | `NITEN_SHOGUN`, `start` with repositories, stages and reviewer flags, `review --stage` with evidence on stdin, `status`, `stats --json`. Require complete and no changed sources for acceptance. |
 | [Kagami](https://github.com/killabayte/kagami/blob/main/docs/integration.md) | `verify.py RUN --niten PATH` with `KAGAMI_MODEL` and `KAGAMI_EFFORT`. Accept exits 0, 1, 2. Route the verdict. The Markdown card sits beside `report.json`. |
-| [Tengu](https://github.com/killabayte/tengu) | Check for the native skill only on `optimize`. The user chooses when to run it. |
 
 Shinobi 355d937 predates the policy file. Hakke supplies brief public-source rules on that revision. Niten b346afa lacks result identifiers. A fresh check uses Kagami’s before and after snapshot checks. Never replay a Kagami receipt unless Niten confirms both `version` and `result_sha256`.
 

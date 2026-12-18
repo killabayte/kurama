@@ -16,10 +16,10 @@ One R number per cause. Done means implemented on a candidate branch until the o
 | R10 | Shinobi K18, T5 and Kagami S10 note | Done | Correct names and pins. Tengu alone runs the example. Kagami already dropped the shared settings claim. |
 | R11 | Niten K19, K20 | Rejected here | Replacement objects and ignored implementation sources are outside this change. Revisit with an ordinary failure in Niten. |
 | R12 | Kurama | Rejected | No guards for planted links, shell tricks, hostile Git objects or a competing operator. Revisit only if the threat model changes. |
-| R13 | Kurama | Open | Reassess Murakumo aliases after migration. Keep discovery of existing work until users can locate old runs safely. |
+| R13 | Kurama | Done | The owner retired the Murakumo aliases in 1.1.0. `KURAMA_HOME` can still point at an old state folder. |
 | R14 | Shogun I11 and Niten N11 | Done | Document the existing caller commands and review fields. Niten exposes only the two additional identifiers needed here. Kagami K5’s wider inventory remains open. |
 | R15 | Niten N2 | Open | New plan versions capture a new baseline. Check an early edit across replanning before attempting cross-version snapshot reuse. |
-| R16 | Kurama and Tengu | Open | Consider removing `optimize` and its caller tests and CI checkouts if the native skill instructions suffice. |
+| R16 | Kurama and Tengu | Done | The owner removed `optimize`, its tests and Kurama's Tengu checkout in 1.1.0. Tengu's caller check no longer calls Kurama. |
 | R17 | Kurama | Done | A research retry passes the stored rejection as `last_rejection`. Sealing clears it. Next check: a live retry after a rejected brief. |
 | R18 | Kurama and Shinobi | Open | R17 now gives the retry Shinobi’s 400-character message. Close if the next over-long quote passes after one retry. |
 | R19 | Kurama | Done | Claude Code 2.1.63 renamed `Task` to `Agent` and keeps `Task` as an alias. The entry is redundant on current clients. Drop it with the next edit of each `SKILL.md`. |

@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from .clients import plugin, required, screen, tools
+from .clients import plugin, screen, tools
 from .engine import Engine, budget, report
 from .store import ROOT, Stop, create, load, locked, project, read, repo, save, validate
 
@@ -23,15 +23,14 @@ def positive(text):
 
 def parser():
     p = argparse.ArgumentParser(prog="kurama", description=__doc__)
-    p.add_argument("--version", action="version", version="Kurama 1.0.0")
-    p.add_argument("--family", type=Path, default=os.getenv("KURAMA_FAMILY", os.getenv("MURAKUMO_FAMILY", ROOT.parent)),
-                   help="trusted parent of the five sibling checkouts, used for new runs")
+    p.add_argument("--version", action="version", version="Kurama 1.1.0")
+    p.add_argument("--family", type=Path, default=os.getenv("KURAMA_FAMILY", ROOT.parent),
+                   help="trusted parent of the sibling checkouts, used for new runs")
     p.add_argument("--models", type=Path, default=ROOT/"models.json")
     cmd = p.add_subparsers(dest="action", required=True)
     check = cmd.add_parser("doctor", help="check dependencies without starting a model")
     check.add_argument("--local", action="store_true", help="skip the Exa check")
     cmd.add_parser("list", help="list local runs for this worktree")
-    cmd.add_parser("optimize", help="show how to start a native /tengu review")
     for name in NEW:
         c = cmd.add_parser(name, help="read task on stdin and stop after research" if name == "research"
                            else "read task on stdin and stop for plan approval")
@@ -74,11 +73,6 @@ def execute(args):
     local = getattr(args, "local", False) or os.getenv("SHINOBI_OFFLINE") == "1"
     if action == "doctor":
         return doctor(family, args.models, local)
-    if action == "optimize":
-        required(family/"tengu/skills/tengu/SKILL.md")
-        return {"cwd": str(family), "next": "Link Tengu with python3 tengu/install.py if needed. "
-                "Open Claude Code here and enter the prompt yourself.",
-                "prompt": "/tengu Review the family using only local clones and public sources. Proposals only."}
     root = str(repo(Path.cwd()))
     if action == "list":
         runs = [read(p) for p in (project(root)/"runs").glob("*/state.json")]

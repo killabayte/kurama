@@ -1,3 +1,10 @@
+# Kurama 1.1.0 · 2026-12-18
+
+- Kurama no longer accepts the Murakumo names: `murakumo.py`, `/murakumo`, `install.py --legacy`, `MURAKUMO_HOME`, `MURAKUMO_FAMILY` and the `murakumo` state folder. Finish Murakumo runs with Kurama 1.0.0, or set `KURAMA_HOME` to the old state folder.
+- `kurama optimize` is gone. Start `/tengu` yourself in the family folder.
+- A research retry sends the last rejection to Shinobi. Quick start tells you to allow the plan's checks before implementation.
+- Delete an old `/murakumo` link or an old `~/.local/bin/kurama` wrapper yourself. The installer leaves files it did not create.
+
 # Kurama 1.0.0 · 2026-12-18
 
 Kurama now checks the researcher's excerpts before sealing and verifies the identity of a recovered acceptance result. Local research works without Exa. The result links to Kagami’s own evidence card.
