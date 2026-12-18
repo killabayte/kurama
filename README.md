@@ -112,11 +112,11 @@ One clean stage reserves eight units. Each extra stage adds two. Tool use and yo
 | Project | Role |
 | --- | --- |
 | [Shinobi](https://github.com/killabayte/shinobi) | Research and evidence |
-| [Shogun](https://github.com/killabayte/shogun) | Plan and independent review |
-| [Niten](https://github.com/killabayte/niten) | Staged implementation and review |
-| [Kagami](https://github.com/killabayte/kagami) | Independent acceptance |
-| **Kurama** | Coordinate delivery with your approval |
-| [Tengu](https://github.com/killabayte/tengu) | Periodic review of all six projects |
+| [Shogun](https://github.com/killabayte/shogun) | Plan: Opus writes, Codex Astra reviews |
+| [Niten](https://github.com/killabayte/niten) | Implement: Opus builds each stage, Astra reviews it |
+| [Kagami](https://github.com/killabayte/kagami) | Independent acceptance of the finished change |
+| **Kurama** | Runs the whole chain, with your approval of the plan |
+| [Tengu](https://github.com/killabayte/tengu) | Periodic review of all of the above |
 
 `kurama optimize` prints a local and public review prompt. Start `/tengu` yourself in the family folder. Tengu owns its profile and costs. Nothing runs on a schedule.
 
