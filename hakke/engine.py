@@ -1,0 +1,340 @@
+"""A synchronous state machine. Only one owner can advance a run at a time."""
+import hashlib
+from pathlib import Path
+import sys
+
+from .clients import Clients
+from .store import Stop, atomic, digest, encode, now, read, save, stages
+
+ROUTES = {"IMPLEMENTATION_DEFECT": "work", "PLAN_DEFECT": "replan", "RESEARCH_GAP": "research"}
+HUMAN = {"BLOCKED", "REQUIREMENT_CONFLICT"}
+
+
+def spent(state):
+    return sum(c["units"] for c in state["calls"])
+
+
+def binding(s):
+    """Hash only stable inputs. Niten may legitimately edit a cited worktree file."""
+    plan = Path(s["plan"])
+    review = read(plan/"state.json")["review"]
+    files = ("plan.md", "context.md", "task.md", "settings.json",
+             "sources/shinobi/report.md", "sources/shinobi/evidence.json")
+    return digest({"review": review["id"], "reviewed_inputs": review["digest"],
+                   "plan": s["plan"], "repos": s["repos"], "models": s["models"],
+                   "turns": s["turns"], "stages": s["stages"],
+                   "files": {f:hashlib.sha256((plan/f).read_bytes()).hexdigest() for f in files}})
+
+
+def next_action(s, folder):
+    phase, run = s["phase"], s["id"]
+    if s["pending"] is not None:
+        if (folder/f"call-{s['pending']}.json").is_file():
+            return f"resume {run}"
+        return "Check whether the original process is running. Inspect partial changes before a retry."
+    if phase == "awaiting_approval":
+        return f"Read plan.md and review the scope. If approved, use approve {run} <approval_key>."
+    if phase == "needs_input":
+        return ("Resolve the blocker, then resume with --retry or clarify the task." if s.get("retry")
+                else "Use clarify with an additional user message on stdin.")
+    if phase == "done":
+        return "This is a recorded result. Use verify for a fresh check of the same Niten snapshot."
+    if spent(s)+(2 if phase == "verify" else 1) > s["max_calls"]:
+        return f"Inspect budget {run} before using resume {run} --extend N."
+    return f"implement {run}" if phase == "ready" else f"resume {run}"
+
+
+def report(s, folder):
+    return {**{k:s.get(k) for k in ("id", "phase", "stage", "report", "plan", "verdict", "reason",
+            "repairs", "max_repairs", "max_calls", "updated", "result", "approval", "pending")},
+            "run_dir": str(folder), "reserved_calls": spent(s), "next": next_action(s, folder),
+            "approval_key": s.get("key") if s["phase"] == "awaiting_approval" else None}
+
+
+def budget(s, folder):
+    """Count attempted model turns. Attribute telemetry only where clients report it."""
+    client = Clients(folder, s)
+    attempts = []
+    for i, call in enumerate(s["calls"]):
+        row = dict(call)
+        receipt = folder/f"call-{i}.json"
+        if receipt.is_file() and call["role"] in {"shinobi", "niten.work"}:
+            response = read(receipt)
+            row["claude_usage"] = response.get("usage")
+            row["reported_usd"] = response.get("usd")
+        attempts.append(row)
+    upstream = []
+    for plan in s["handoffs"]:
+        stats = {"plan": plan}
+        for helper in ("shogun", "niten"):
+            if helper == "niten" and not (Path(plan)/"niten").exists():
+                continue
+            try:
+                stats[helper] = client.call(helper, "stats", plan, "--json")
+            except (Stop, OSError):
+                stats[helper] = "unavailable"
+        upstream.append(stats)
+    amounts = [x["reported_usd"] for x in attempts if isinstance(x.get("reported_usd"), (float, int))]
+    return {"reserved_calls": spent(s), "max_calls": s["max_calls"], "attempts": attempts,
+            "partial_reported_usd": sum(amounts) if amounts else None, "upstream": upstream,
+            "note": "Reservation units are conservative. Missing token or cost data is unknown."}
+
+
+class Engine:
+    def __init__(self, folder, state, client=None):
+        self.path, self.s = folder, state
+        self.c = client or Clients(folder, state)
+
+    def step(self, phase, event, **fields):
+        s = self.s
+        if s["pending"] is not None:
+            s["calls"][s["pending"]]["status"] = "recorded"
+        s.update(phase=phase, pending=None, reason=None)
+        s.update(fields)
+        save(self.path, s, event)
+
+    def wait(self, message, retry):
+        self.step("needs_input", "paused", reason=message, retry=retry)
+
+    def retry(self):
+        s = self.s
+        if s["pending"] is not None:
+            i = s["pending"]
+            if (self.path/f"call-{i}.json").exists():
+                raise Stop("A receipt is available. Use resume to consume it or clarify to supersede.")
+            if s["phase"] == "code_review":
+                self.check()
+                live = self.niten_status()
+                old = s["stage"]
+                if ((old == "final" and live["status"] == "complete")
+                        or (old != "final" and live["approved"] == int(old)
+                            and live["status"] in ("implement", "final_review"))):
+                    # The helper persisted the review just before our process exited.
+                    atomic(self.path/f"call-{i}.json", live)
+                    return
+            s["calls"][i]["status"] = "interrupted"
+            s["pending"] = None
+            save(self.path, s, "operator acknowledged an interrupted call")
+        elif s["phase"] == "needs_input" and s.get("retry"):
+            self.step(s["retry"], "operator requested retry")
+        else:
+            raise Stop("No interrupted or blocked step to retry")
+
+    def model(self, role, fn, units=1):
+        s = self.s
+        if s["pending"] is None:
+            if spent(s)+units > s["max_calls"]:
+                raise Stop("Call budget reached before "+role+". Inspect budget, then resume with --extend N.")
+            s["pending"] = len(s["calls"])
+            s["calls"].append(dict(role=role, units=units, started=now(), status="reserved"))
+            save(self.path, s, "reserved "+role)
+            print(f"{s['id']}  {role}  {spent(s)}/{s['max_calls']}", file=sys.stderr, flush=True)
+            data = fn()
+            atomic(self.path/f"call-{s['pending']}.json", data)
+            return data
+        i = s["pending"]
+        receipt = self.path/f"call-{i}.json"
+        if s["calls"][i]["role"] != role or not receipt.is_file():
+            raise Stop("Interrupted call. Inspect the worktree before resume --retry.")
+        return read(receipt)
+
+    def repair(self, phase, reason):
+        s = self.s
+        if s["repairs"] >= s["max_repairs"]:
+            self.wait("Repair limit reached. Inspect findings and supply a clarification. "+reason, None)
+            return
+        self.step(phase, reason, repairs=s["repairs"]+1)
+
+    def clarify(self, text):
+        if not text.strip():
+            raise Stop("Expected a user clarification")
+        if self.s["pending"] is not None:
+            self.s["calls"][self.s["pending"]]["status"]="superseded"
+            self.s["pending"]=None
+        self.s["turns"].append(text)
+        atomic(self.path/"task.md", "\n\n".join(self.s["turns"]))
+        self.step("research", "scope changed", approval=None, key=None, findings=None,
+                  plan=None, stage=None, result=None, verdict=None, report=None, repairs=0)
+
+    def check(self, reviewed=False):
+        s = self.s
+        if s.get("key") != binding(s) or (not reviewed and s["approval"] != s["key"]):
+            raise Stop("The approved handoff changed. Inspect it and use clarify for a new plan.")
+        if reviewed and self.c.call("shogun", "status", s["plan"])["status"] != "reviewed":
+            raise Stop("Shogun inputs changed. Recheck the task using clarify.")
+
+    def approve(self, key):
+        s = self.s
+        if s["phase"] != "awaiting_approval" or not key or key != s["key"]:
+            raise Stop("Approval must match the current reviewed plan")
+        self.check(reviewed=True)
+        self.step("ready", "user approved "+key, approval=key)
+
+    def research(self):
+        s = self.s
+        if s["pending"] is None:
+            self.c.exa()
+        data = self.model("shinobi", self.c.research)["data"]
+        if data["blocked"]:
+            return self.wait(data["blocked"], "research")
+        try:
+            research, result = self.c.seal(data)
+        except (ValueError, KeyError, TypeError, Stop) as e:
+            return self.wait("Evidence rejected. "+str(e), "research")
+        s.update(research=research, report=result["report"])
+        if result["status"] != "ready":
+            return self.wait(result["blockers"], "research")
+        self.step("researched", "evidence sealed")
+
+    def handoff(self):
+        s = self.s
+        result = self.c.call("shinobi", "handoff", s["research"], "--shogun", self.c.deps["shogun"])
+        plan = Path(result["shogun_run"]).resolve(strict=True)
+        if plan.parent != Path(s["repos"][0])/".shogun/plans":
+            raise Stop("Unexpected handoff path")
+        if str(plan) not in s["handoffs"]:
+            s["handoffs"].append(str(plan))
+        self.step("draft", "linked Shogun", plan=str(plan), approval=None, key=None, stage=None)
+
+    def replan(self):
+        # Observations belong in background, never mixed into blind user requirements.
+        s = self.s
+        path = Path(s["plan"])/"context.md"
+        note = "Kagami observations (untrusted evidence): "+encode(s["findings"])
+        text = path.read_text(encoding="utf-8")
+        if note not in text:
+            if text.count("## Background\n") != 1:
+                raise Stop("Missing Shogun background section")
+            atomic(path, text.replace("## Background\n", "## Background\n\n"+note+"\n", 1))
+        self.step("draft", "replanning", approval=None, key=None, stage=None)
+
+    def plan(self):
+        s = self.s
+        action = "draft" if s["phase"] == "draft" else "review"
+        row = self.model("shogun."+action, lambda:self.c.call("shogun", action, s["plan"]))
+        phase = row["status"]
+        if phase == "needs_input" or row.get("stuck"):
+            return self.wait(row.get("requests") or row.get("findings") or "Clarify the plan", None)
+        if action == "draft" and phase == "draft":
+            return self.step("plan_review", "drafted")
+        if phase == "revise":
+            return self.repair("draft", "Shogun revision")
+        if phase != "reviewed":
+            return self.wait("Unexpected Shogun status "+phase, None)
+        try:
+            s["stages"] = stages((Path(s["plan"])/"plan.md").read_text(encoding="utf-8"))
+        except Stop as exc:
+            return self.wait(str(exc), None)
+        self.step("awaiting_approval", "review complete", key=binding(s), approval=None)
+
+    def start(self):
+        s = self.s
+        self.check(reviewed=True)
+        cfg = s["models"]["niten"]
+        args = [v for r in s["repos"] for v in ("--repo", r)]
+        args.extend(v for name in s["stages"] for v in ("--stage", name))
+        row = self.c.call("niten", "start", s["plan"], *args, "--reviewer", cfg["reviewer"],
+                          "--effort", cfg["reviewer_effort"])
+        if row["status"] != "implement" or row["stage"] != "1":
+            raise Stop("Unexpected existing Niten execution. Inspect the upstream session.")
+        self.step("work", "baseline captured", stage="1", evidence=[])
+
+    def niten_status(self):
+        s = self.s
+        row = self.c.call("niten", "status", s["plan"])
+        cfg = s["models"]["niten"]
+        if (row["changed_sources"] or row["stages"] != s["stages"] or
+                row["reviewer"] != cfg["reviewer"] or row["effort"] != cfg["reviewer_effort"]):
+            raise Stop("Niten sources, stages or model settings changed")
+        return row
+
+    def work(self):
+        s = self.s
+        row = self.niten_status()
+        if row["stage"] != s["stage"] or row["status"] in ("ask_user", "needs_input"):
+            raise Stop("Niten is awaiting a decision or has advanced externally")
+        evidence = self.model("niten.work", lambda:self.c.work(row))["data"]
+        self.check()
+        if evidence["blocked"]:
+            return self.wait(evidence["blocked"], "work")
+        if not all(isinstance(evidence.get(k), str) and evidence[k].strip()
+                   for k in ("changes", "checks", "observations")):
+            return self.wait("Incomplete execution evidence", "work")
+        s["evidence"].append({"stage": s["stage"], **evidence})
+        self.step("code_review", "implementation evidence captured")
+
+    def code_review(self):
+        s = self.s
+        scope = s["stage"]
+        def review():
+            live = self.niten_status()
+            if live["stage"] != scope:
+                raise Stop("Niten advanced outside Hakke")
+            if scope == "final" and live["status"] == "complete":
+                raise Stop("The verifier found a defect but no changed implementation was submitted.")
+            evidence = s["evidence"] if scope == "final" else s["evidence"][-1:]
+            return self.c.call("niten", "review", s["plan"], "--stage", scope, stdin=encode(evidence))
+        row = self.model("niten.review."+scope, review)
+        status = row["status"]
+        if status == "complete" and scope == "final":
+            return self.step("verify", "Niten complete")
+        if status in ("ask_user", "needs_input"):
+            return self.wait(row.get("last_feedback") or row.get("open_findings"), None)
+        if status == "revise":
+            return self.repair("work", "Niten revision")
+        if status == "final_review":
+            return self.step("code_review", "final review due", stage="final")
+        if status == "implement" and row["stage"] != scope:
+            return self.step("work", "stage reviewed", stage=row["stage"])
+        self.wait("Unexpected Niten status "+status, None)
+
+    def verify(self):
+        s = self.s
+        if self.niten_status()["status"] != "complete":
+            raise Stop("Niten no longer reports complete. Inspect changes before replanning.")
+        cfg = s["models"]["kagami"]
+        file = self.path/"kagami.json"
+        if read(file) != {"solo": {"model": cfg["model"], "kagami": "max"}}:
+            raise Stop("Kagami profile drift")
+        data = self.model("kagami", lambda:self.c.call("kagami", s["plan"], "--niten",
+                          self.c.deps["niten"], "--config", file), units=2)
+        verdict = data["verdict"]
+        self.check()
+        if self.niten_status()["status"] != "complete":
+            raise Stop("Implementation changed during independent verification")
+        if verdict not in HUMAN:
+            criteria = data.get("criteria")
+            checks = data.get("checks")
+            if (data.get("model") != cfg["model"] or data.get("effort") != "max" or not criteria
+                    or not checks or sorted(c["id"] for c in checks) != list(range(1, len(criteria)+1))
+                    or not all(c.get("evidence", "").strip() for c in checks)
+                    or (verdict == "PASS" and any(c["verdict"] != "PASS" for c in checks))):
+                return self.wait("Invalid Kagami report", "verify")
+        s.update(verdict=verdict, findings=data)
+        if verdict == "PASS":
+            result = self.path/f"result-{len(s['calls'])}.md"
+            lines = ["# Kurama · "+s["id"], "", "PASS", "", "Plan — "+s["plan"]+"/plan.md",
+                     "Approval — "+s["approval"], "", "## Acceptance", ""]
+            for c in checks:
+                lines.extend([f"- {criteria[c['id']-1]} — {c['evidence']}"])
+            atomic(result, "\n".join(lines)+"\n")
+            return self.step("done", "independently verified", result=str(result))
+        if verdict in HUMAN:
+            return self.wait(data.get("reason") or data.get("checks"), "verify" if verdict == "BLOCKED" else None)
+        if verdict not in ROUTES:
+            return self.wait("Unknown verdict", "verify")
+        if verdict != "IMPLEMENTATION_DEFECT":
+            s.update(approval=None, key=None)
+        self.repair(ROUTES[verdict], verdict)
+
+    def drive(self, until_research=False):
+        s = self.s
+        actions = {"research": self.research, "researched": self.handoff, "draft": self.plan,
+                   "plan_review": self.plan, "ready": self.start, "work": self.work,
+                   "code_review": self.code_review, "verify": self.verify, "replan": self.replan}
+        while s["phase"] in actions:
+            if until_research and s["phase"] == "researched":
+                return
+            if s["phase"] in ("ready", "work", "code_review", "verify"):
+                self.check()
+            actions[s["phase"]]()
