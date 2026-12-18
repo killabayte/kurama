@@ -25,11 +25,11 @@ Exit 0 includes ordinary stops. Standalone verification exits 1 for a repair rou
 
 | Owner | Interface Hakke uses |
 | --- | --- |
-| [Shinobi](https://github.com/killabayte/shinobi/blob/main/docs/integration.md) | Published `clean` and online `require` preflights. Read `research-policy.md` whole when available. `init --json`, `read` with whitespace normalized for comparison, `seal`, then `handoff --shogun`. |
+| [Shinobi](https://github.com/killabayte/shinobi/blob/main/docs/integration.md) | Published `clean` and online `require` preflights. Read `research-policy.md` whole. `init --json`, `read` with whitespace normalized for comparison, `seal`, then `handoff --shogun`. |
 | [Shogun](https://github.com/killabayte/shogun) | Set planner and reviewer variables at handoff. Call `draft`, `review`, `status`, `stats --json`. Bind the review ID, digest and [handoff files](design.md). Put verifier observations only in Background. |
 | [Niten](https://github.com/killabayte/niten) | `NITEN_SHOGUN`, `start` with repositories, stages and reviewer flags, `review --stage` with evidence on stdin, `status`, `stats --json`. Require complete and no changed sources for acceptance. |
 | [Kagami](https://github.com/killabayte/kagami/blob/main/docs/integration.md) | `verify.py RUN --niten PATH` with `KAGAMI_MODEL` and `KAGAMI_EFFORT`. Accept exits 0, 1, 2. Route the verdict. The Markdown card sits beside `report.json`. |
 
-Shinobi 355d937 predates the policy file. Hakke supplies brief public-source rules on that revision. Niten b346afa lacks result identifiers. A fresh check uses Kagami’s before and after snapshot checks. Never replay a Kagami receipt unless Niten confirms both `version` and `result_sha256`.
+Niten b346afa lacks result identifiers. A fresh check uses Kagami’s before and after snapshot checks. Never replay a Kagami receipt unless Niten confirms both `version` and `result_sha256`.
 
 [CI](../.github/workflows/ci.yml) is the pin list. Exercise new pins with `make test-family` and rerun affected caller suites before moving them. The doubles test the handoffs. They cannot establish provider access or model quality.

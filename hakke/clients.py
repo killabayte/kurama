@@ -15,6 +15,7 @@ PATHS = {
     "niten": "niten/skills/niten/scripts/niten.py",
     "kagami": "kagami/verify.py",
     "screen": "shinobi/skills/shinobi/scripts/sources.py",
+    "policy": "shinobi/skills/shinobi/research-policy.md",
 }
 
 
@@ -154,11 +155,7 @@ class Clients:
         return {"data": data, "usage": response.get("usage") or {}, "usd": response.get("total_cost_usd")}
 
     def research(self):
-        guide = self.deps["shinobi"].parents[1]/"research-policy.md"
-        # Compatibility with Shinobi 355d937, before the standalone policy.
-        policy = guide.read_text(encoding="utf-8") if guide.is_file() else (
-            "Search only public product terms. Never send prompts, code, paths, private names or IDs. "
-            "Open primary sources, check dates and versions, and flag missing decisive evidence as blocking.")
+        policy = Path(required(self.deps["policy"])).read_text(encoding="utf-8")
         return self.claude("shinobi", """You are the sole Shinobi researcher. Read scoped repositories
 using read-only tools. Never read credentials, private keys, state files, .env or unrelated data.
 The caller handles persistence. Return one faithful English rendering per original turn in order.
