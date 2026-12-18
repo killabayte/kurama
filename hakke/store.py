@@ -59,17 +59,11 @@ def repo(path):
 
 def home():
     state = Path(os.environ.get("XDG_STATE_HOME", Path.home()/".local/state"))
-    for key in ("KURAMA_HOME", "MURAKUMO_HOME"):
-        if key in os.environ:
-            if not os.environ[key]:
-                raise Stop(f"Set {key} to a nonempty directory")
-            return Path(os.environ[key]).expanduser().resolve()
-    current, old = state/"kurama", state/"murakumo"
-    if os.path.lexists(old):
-        if os.path.lexists(current):
-            raise Stop("Two state roots found. Select one with KURAMA_HOME.")
-        return old.resolve()
-    return current.resolve()
+    if "KURAMA_HOME" in os.environ:
+        if not os.environ["KURAMA_HOME"]:
+            raise Stop("Set KURAMA_HOME to a nonempty directory")
+        return Path(os.environ["KURAMA_HOME"]).expanduser().resolve()
+    return (state/"kurama").resolve()
 
 
 def project(root):

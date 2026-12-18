@@ -78,17 +78,9 @@ class Protocol(unittest.TestCase):
     def test_previous_state_and_settings(self):
         from hakke.store import home
         from hakke.cli import parser
-        old, fresh = self.base/"murakumo", self.base/"kurama"
+        fresh = self.base/"kurama"
         with patch.dict(os.environ, {"XDG_STATE_HOME":str(self.base)}, clear=True):
             self.assertEqual(home(), fresh)
-            old.mkdir()
-            self.assertEqual(home(), old)
-            fresh.mkdir()
-            with self.assertRaises(Stop):
-                home()
-            os.environ.update(MURAKUMO_HOME=str(old), MURAKUMO_FAMILY=str(old))
-            self.assertEqual(home(), old)
-            self.assertEqual(parser().parse_args(["doctor"]).family, old)
             os.environ.update(KURAMA_HOME=str(fresh), KURAMA_FAMILY=str(fresh))
             self.assertEqual(home(), fresh)
             self.assertEqual(parser().parse_args(["doctor"]).family, fresh)
@@ -98,7 +90,7 @@ class Protocol(unittest.TestCase):
         cmd = [sys.executable, ROOT/"install.py"]
         tool = self.base/".local/bin/kurama"
         skills = self.base/"claude/skills"
-        for flags, link in ((["--cli"], tool), ([], skills/"kurama"), (["--legacy"], skills/"murakumo")):
+        for flags, link in ((["--cli"], tool), ([], skills/"kurama")):
             for _ in range(2):
                 subprocess.run(cmd+flags, env=env, check=True, capture_output=True)
             self.assertTrue(link.is_symlink())

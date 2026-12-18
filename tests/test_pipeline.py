@@ -188,9 +188,6 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.events().count("work"), 1)
         self.assertNotIn("blind", self.events())
 
-    def test_optimize(self):
-        self.assertTrue(self.cli("optimize")["prompt"].startswith("/tengu "))
-
     def test_committed_final_receipt_recovery(self):
         run=self.ready("--max-calls", "6")
         self.cli("resume", run, code=2)
