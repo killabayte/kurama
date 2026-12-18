@@ -28,3 +28,4 @@ All checks used simulated clients. No paid runs, private histories or provider e
 ## Round 2
 [Fable’s review](r1-fable.md) found that harmless whitespace could cost a second research call. Hakke now compares words in order and leaves empty required fields for Shinobi to diagnose.
 The existing fixture keeps its final newline. The check accepts whitespace changes and still rejects different text. Code and tests stay at 914 and 454 lines.
+[Fable’s final check](r2-fable.md) reran its reproduction, the three suites and the guide, and gave GO with no blocking item.
