@@ -269,7 +269,7 @@ class Engine:
         def review():
             live = self.niten_status()
             if live["stage"] != scope:
-                raise Stop("Niten advanced outside Musubi")
+                raise Stop("Niten advanced outside Hakke")
             if scope == "final" and live["status"] == "complete":
                 raise Stop("The verifier found a defect but no changed implementation was submitted.")
             evidence = s["evidence"] if scope == "final" else s["evidence"][-1:]

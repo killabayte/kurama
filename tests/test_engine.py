@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from musubi.engine import Engine, spent
-from musubi.store import ROOT, Stop, create, load, locked, read, stages, validate
+from hakke.engine import Engine, spent
+from hakke.store import ROOT, Stop, create, load, locked, read, stages, validate
 
 
 class Protocol(unittest.TestCase):
@@ -85,8 +85,8 @@ class Protocol(unittest.TestCase):
             self.engine().approve("invented")
 
     def test_previous_state_and_settings(self):
-        from musubi.store import home
-        from musubi.cli import parser
+        from hakke.store import home
+        from hakke.cli import parser
         old, fresh = self.base/"murakumo", self.base/"kurama"
         with patch.dict(os.environ, {"XDG_STATE_HOME":str(self.base)}, clear=True):
             self.assertEqual(home(), fresh)
@@ -121,6 +121,9 @@ class Protocol(unittest.TestCase):
         subprocess.run(cmd+["--legacy"], env=env, check=True, capture_output=True)
         subprocess.run(cmd, env=env, check=True, capture_output=True)
         self.assertTrue(legacy.is_symlink())
+        help_text = subprocess.check_output(
+            [sys.executable, legacy/"run.py", "--help"], cwd=self.base, text=True, env=env)
+        self.assertIn("usage: kurama", help_text)
         subprocess.run(cmd+["--legacy","--uninstall"], env=env, check=True, capture_output=True)
         self.assertFalse(legacy.is_symlink())
         self.assertTrue((legacy.parent/"kurama").is_symlink())

@@ -6,7 +6,7 @@ Give Kurama a DevOps task in Claude Code or the terminal. It gathers evidence, p
 
 [Local setup](#local-setup) · [Claude Code](#use-in-claude-code) · [Terminal](#use-in-a-terminal) · [Design and recovery](docs/design.md) · [Tests](#test)
 
-Musubi is the Python orchestration engine inside this repository. It coordinates five separate checkouts, records progress, and decides which stage should run next. It has no language model of its own. Tengu runs separately when you request an optimization review.
+[Hakke](hakke/) is Kurama’s built-in Python orchestration engine. It coordinates five separate checkouts, records progress, and decides which stage should run next. It has no language model of its own. Tengu runs separately when you request an optimization review.
 
 | Stage | Owner | Default profile |
 | --- | --- | --- |
