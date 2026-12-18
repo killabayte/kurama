@@ -6,3 +6,4 @@ __pycache__/
 .kurama/
 .murakumo/
 models.local.json
+improve/private/
