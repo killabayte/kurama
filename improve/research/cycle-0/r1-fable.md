@@ -80,7 +80,6 @@ Repository paths are relative to `repos/` on the branch under review. `tools/`, 
 
 Not checked: hosted CI, real model behaviour, external URLs, and whether the pinned commits exist upstream.
 
-Two notes on my own traces. My detached worktrees under `wt/` are registered in the six repositories; delete `wt/` and run `git worktree prune` to remove the entries. The documentation helper first saved its page copies in the session scratchpad, outside this folder, and I moved them into `claude-code-docs/`.
 
 ## Sizes
 
