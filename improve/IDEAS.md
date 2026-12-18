@@ -9,7 +9,7 @@ One R number per cause. Done means implemented on a candidate branch until the o
 | R3 | Kurama K14 | Done | Escape both Unicode line separators in Background. Shogun’s direct clarification path remains open under S4. |
 | R4 | Kurama and Kagami K9 | Done | Pass the saved environment profile. Retire the separate file and flag in Kagami. |
 | R5 | Kagami K7 | Open | Measure criteria drift and missed defects with K11 before changing the blind turn or two-unit reservation. |
-| R6 | Kurama and Shinobi S2, S3 | Done | Match exact excerpts before sealing. Offer requirements with turn citations. Keep Shinobi’s relabelling for other researchers. |
+| R6 | Kurama and Shinobi S2, S3 | Done | Compare excerpts after normalizing whitespace before sealing. Offer requirements with turn citations. Keep Shinobi’s relabelling for other researchers. |
 | R7 | Shinobi S12 | Done | Publish one whole policy before switching readers. Remove the short fallback after 355d937 leaves the supported pins. |
 | R8 | Kurama S13 | Done | Skip Exa for local research and `doctor --local`. Explain manual installation for online use. |
 | R9 | Kurama and Tengu T3, T4 | Done | Hand off to the native skill. Remove the launch bridge. The skill owns tool restrictions. Tests inherit no Tengu settings. |

@@ -30,7 +30,7 @@ if "--json-schema" in args:
         packet=json.loads(prompt.split("\n")[-1])
         assert ("--strict-mcp-config" in args) == packet["local_only"]
         local = [dict(repo=i, path="values.yaml", start=1, end=1,
-                      excerpt=(Path(root)/"values.yaml").read_text().rstrip("\n"))
+                      excerpt=(Path(root)/"values.yaml").read_text())
                  for i, root in enumerate(packet["repos"], 1)]
         if os.getenv("STALE"):
             local[0]["excerpt"] = "old line"

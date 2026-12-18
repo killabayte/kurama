@@ -185,7 +185,7 @@ If Exa fails or cannot authenticate in online mode, return blocked. Address any 
         run = self.call("shinobi", "init", "--json", *args, stdin=encode(pairs))["run"]
         for i, row in enumerate(data["local"], 1):
             result = self.call("shinobi", "read", run, row["repo"], row["path"], row["start"], row["end"])
-            if result[f"L{i}"]["excerpt"] != row["excerpt"]:
+            if result[f"L{i}"]["excerpt"].split() != row["excerpt"].split():
                 raise Stop(f"Shinobi excerpt L{i} differs from the research. Read it again.")
         sources = {s["id"]:{k:v for k, v in s.items() if k != "id" and v} for s in data["external"]}
         if len(sources) != len(data["external"]):

@@ -26,7 +26,7 @@ Exit 0 includes ordinary stops. Standalone verification exits 1 for a repair rou
 
 | Owner | Interface Hakke uses |
 | --- | --- |
-| [Shinobi](https://github.com/killabayte/shinobi/blob/main/docs/integration.md) | Published `clean` and online `require` preflights. Read `research-policy.md` whole when available. `init --json`, `read` with exact excerpt comparison, `seal`, then `handoff --shogun`. |
+| [Shinobi](https://github.com/killabayte/shinobi/blob/main/docs/integration.md) | Published `clean` and online `require` preflights. Read `research-policy.md` whole when available. `init --json`, `read` with whitespace normalized for comparison, `seal`, then `handoff --shogun`. |
 | [Shogun](https://github.com/killabayte/shogun) | Set planner and reviewer variables at handoff. Call `draft`, `review`, `status`, `stats --json`. Bind the review ID, digest and [handoff files](design.md). Put verifier observations only in Background. |
 | [Niten](https://github.com/killabayte/niten) | `NITEN_SHOGUN`, `start` with repositories, stages and reviewer flags, `review --stage` with evidence on stdin, `status`, `stats --json`. Require complete and no changed sources for acceptance. |
 | [Kagami](https://github.com/killabayte/kagami/blob/main/docs/integration.md) | `verify.py RUN --niten PATH` with `KAGAMI_MODEL` and `KAGAMI_EFFORT`. Accept exits 0, 1, 2. Route the verdict. The Markdown card sits beside `report.json`. |

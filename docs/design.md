@@ -4,7 +4,7 @@ Hakke advances one foreground run across trusted Git worktrees. The [CLI](integr
 
 ## What carries forward
 
-1. **Research.** Claude returns English renderings, findings and exact local excerpts. Each excerpt must equal Shinobi’s `read` reply. Shinobi seals the brief and hands it to Shogun only when no blocking gap remains.
+1. **Research.** Claude returns English renderings, findings and local excerpts. Hakke compares each excerpt with Shinobi’s `read` reply after normalizing whitespace. Shinobi seals the brief and hands it to Shogun only when no blocking gap remains.
 2. **Planning.** Shogun drafts and reviews the plan. Hakke reads ordered, distinct `## Stage N: title` headings outside fenced examples. A human must approve this version.
 3. **Approval.** The key hashes the Shogun review ID and digest, plan path, original turns, targets, stage order, requested model settings and the bytes of the plan, context, task, settings, Shinobi report and evidence. It checks consistency. It cannot authenticate a person. Shogun must still report `reviewed` at approval and at Niten start.
 4. **Implementation.** Niten records the starting state, reviews each stage and reviews the full change. A cited target may now change. The static handoff stays bound. Hakke stops on changed external sources, reviewer settings or stage order.
