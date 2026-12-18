@@ -19,3 +19,7 @@ One R number per cause. Done means implemented on a candidate branch until the o
 | R13 | Kurama | Open | Reassess Murakumo aliases after migration. Keep discovery of existing work until users can locate old runs safely. |
 | R14 | Shogun I11 and Niten N11 | Done | Document the existing caller commands and review fields. Niten exposes only the two additional identifiers needed here. Kagami K5’s wider inventory remains open. |
 | R15 | Niten N2 | Open | New plan versions capture a new baseline. Check an early edit across replanning before attempting cross-version snapshot reuse. |
+| R16 | Kurama and Tengu | Open | Consider removing `optimize` and its caller tests and CI checkouts if the native skill instructions suffice. |
+| R17 | Kurama | Open | Give the researcher the reason for the last rejection on retry. Check whether it corrects the brief. |
+| R18 | Kurama and Shinobi | Open | A 401-character public quote rejects the entire brief. Look for a way to correct it without repeating research. |
+| R19 | Kurama | Open | Check whether the undocumented `Task` entry in both skills’ `disallowed-tools` lists still serves a purpose. |
