@@ -2,6 +2,7 @@
 
 - Kurama no longer accepts the Murakumo names: `murakumo.py`, `/murakumo`, `install.py --legacy`, `MURAKUMO_HOME`, `MURAKUMO_FAMILY` and the `murakumo` state folder. Finish Murakumo runs with Kurama 1.0.0, or set `KURAMA_HOME` to the old state folder.
 - `kurama optimize` is gone. Start `/tengu` yourself in the family folder.
+- Kurama needs Shinobi’s `research-policy.md` (4145a02 or later). `doctor` reports it if it is missing.
 - A research retry sends the last rejection to Shinobi. Quick start tells you to allow the plan's checks before implementation.
 - Delete an old `/murakumo` link or an old `~/.local/bin/kurama` wrapper yourself. The installer leaves files it did not create.
 
