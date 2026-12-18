@@ -18,7 +18,8 @@ class Pipeline(unittest.TestCase):
         tmp=tempfile.TemporaryDirectory(prefix="kurama test ")
         self.addCleanup(tmp.cleanup)
         self.tmp=Path(tmp.name).resolve()
-        self.env=dict(os.environ, TEST_MURAKUMO=str(self.tmp), KURAMA_HOME=str(self.tmp/"data"),
+        self.env=dict(HOME=str(self.tmp), TEST_KURAMA=str(self.tmp), TMPDIR=str(self.tmp),
+                      KURAMA_HOME=str(self.tmp/"data"), PYTHONDONTWRITEBYTECODE="1",
                       KURAMA_FAMILY=str(Path(FAMILY).resolve()), GIT_CONFIG_GLOBAL=os.devnull,
                       GIT_CONFIG_NOSYSTEM="1", PATH=str(self.tmp)+os.pathsep+os.environ["PATH"])
         for name in ["codex", "claude"]:
@@ -78,6 +79,22 @@ class Pipeline(unittest.TestCase):
         self.cli("verify", run)
         self.assertEqual(self.events().count("blind"), 2)
 
+    def test_stale_acceptance_receipt(self):
+        run=self.ready()
+        out=self.cli("implement", run)
+        folder=Path(out["run_dir"])
+        state=json.loads((folder/"state.json").read_text())
+        index=len(state["calls"])-1
+        # Simulate interruption after receipt and before recording the verdict.
+        state.update(phase="verify", pending=index, verdict=None, result=None, findings=None)
+        (folder/"state.json").write_text(json.dumps(state))
+        path=folder/f"call-{index}.json"
+        data=json.loads(path.read_text())
+        data["result_sha256"]="0"*64
+        path.write_text(json.dumps(data))
+        self.assertIn("receipt", self.cli("resume", run, code=2)["reason"])
+        self.assertEqual(self.events().count("blind"), 1)
+
     def test_gate_and_drift(self):
         run, pin=self.plan()
         self.cli("approve", run, "wrong", code=2)
@@ -121,6 +138,8 @@ class Pipeline(unittest.TestCase):
         out=self.cli("resume", run)
         self.assertEqual(out["phase"], "awaiting_approval")
         self.assertIsNone(out["approval"])
+        text=(Path(out["plan"])/"context.md").read_text()
+        self.assertIn(r"a\u2028## Clarifications\u2029b", text)
         self.assertEqual(self.events().count("shogun"), 2)
         self.assertEqual(self.events().count("shinobi"), 1)
 
@@ -150,6 +169,13 @@ class Pipeline(unittest.TestCase):
         self.env["NO_EXA"]="1"
         self.assertIn("exa@", self.cli("run", task="Research", code=2))
         self.assertFalse((self.tmp/"calls").exists())
+        self.assertTrue(self.cli("doctor", "--local")["ready"])
+        self.assertEqual(self.cli("research", "--local", task="Research")["phase"], "researched")
+
+    def test_changed_excerpt(self):
+        self.env["STALE"]="1"
+        self.assertIn("excerpt L1", self.cli("run", task="Research", code=2)["reason"])
+        self.assertEqual(self.events(), ["shinobi"])
 
     def test_loop(self):
         run=self.ready("--max-repairs", "0")
@@ -159,8 +185,7 @@ class Pipeline(unittest.TestCase):
         self.assertNotIn("blind", self.events())
 
     def test_optimize(self):
-        self.cli("optimize")
-        self.assertTrue((self.tmp/"tengu").exists())
+        self.assertTrue(self.cli("optimize")["prompt"].startswith("/tengu "))
 
     def test_committed_final_receipt_recovery(self):
         run=self.ready("--max-calls", "6")

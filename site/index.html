@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f5ef">
+  <title>Kurama · AI Solution Factory</title>
+  <meta name="description" content="Follow a staging change through research, plan approval, implementation and independent acceptance.">
+  <meta property="og:title" content="Kurama · Nine Skills. One Intelligence.">
+  <meta property="og:description" content="You decide when a reviewed plan is ready to build.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://killabayte.github.io/kurama/assets/kurama.webp">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%23142038'/%3E%3Ccircle cx='32' cy='32' r='19' fill='%23ffb19b'/%3E%3Crect x='8' y='30' width='48' height='4' fill='%23142038'/%3E%3C/svg%3E">
+  <link rel="preload" href="assets/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="guide.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="mast wrap">
+    <a class="brand" href="#main"><span class="crest" aria-hidden="true"></span>Kurama</a>
+    <nav aria-label="Primary"><a href="#walkthrough">Walkthrough</a><a href="#install">Install</a><a class="nav-repo" href="https://github.com/killabayte/kurama">GitHub</a></nav>
+  </header>
+  <main id="main">
+    <section class="cover wrap" aria-labelledby="cover-title">
+      <div class="cover-copy">
+        <p class="kicker"><span aria-hidden="true"></span> Kurama · AI Solution Factory</p>
+        <h1 id="cover-title">Nine Skills.<br><em>One Intelligence.</em></h1>
+        <p class="lede">Give Kurama a DevOps task. Hakke brings the evidence and a reviewed plan to you. You decide when to build. An independent reviewer checks the result against your request.</p>
+        <div class="actions"><a class="button primary" href="#walkthrough">Follow one run</a><a class="text-link" href="#install">Install Kurama</a></div>
+      </div>
+      <figure class="print"><img src="assets/kurama.webp" width="1536" height="1024" fetchpriority="high" alt="A white nine-tailed fox sits on a mountain ledge under giant cedars, with a vermilion sun behind its tails."></figure>
+    </section>
+
+    <section class="walk wrap" id="walkthrough" aria-labelledby="walk-title">
+      <div class="section-intro">
+        <div><p class="kicker"><span aria-hidden="true"></span> Interactive walkthrough</p><h2 id="walk-title">A probe for staging</h2></div>
+        <p>Try a one-stage run. Approve the plan or ask for one change. This example stays in your browser and uses no model credits.</p>
+      </div>
+      <div class="desk">
+        <aside class="rail">
+          <div class="rail-top"><span class="mini-mark" aria-hidden="true"></span><span class="mono" id="units">Example run</span></div>
+          <div class="rail-label">Your request</div>
+          <blockquote>“Add a readiness probe to staging. Keep production unchanged.”</blockquote>
+          <div class="rail-label">Who does what</div>
+          <dl class="roles"><div><dt>Shinobi</dt><dd>Gathers evidence</dd></div><div><dt>Shogun</dt><dd>Plans and reviews</dd></div><div><dt>You</dt><dd>Approve the plan</dd></div><div><dt>Niten</dt><dd>Builds and reviews</dd></div><div><dt>Kagami</dt><dd>Checks acceptance</dd></div></dl>
+        </aside>
+        <div class="sheet">
+          <div id="stages" class="stages" role="group" aria-label="Walkthrough stages" hidden></div>
+          <article>
+            <section class="frame" data-stage="Research">
+              <p class="state">01 / Shinobi</p><h3>Which file controls staging?</h3>
+              <p>Shinobi traces the chart to two values files. Both disable the probe. The app already serves <code>/ready</code>. Hakke compares the cited lines with a fresh read before Shinobi seals the brief.</p>
+              <div class="excerpt"><span>Evidence · staging.yaml, line 8</span><p><code>readinessProbe: false</code></p></div>
+            </section>
+            <section class="frame" data-stage="Plan">
+              <p class="state">02 / Shogun</p><h3>Make the boundary testable.</h3>
+              <p>Opus drafts a single stage. Astra reviews the plan against the request and the brief. The shared default stays off. Only the staging override changes.</p>
+              <div class="excerpt"><span>plan.md · Stage 1</span><p>Enable the probe in <code>staging.yaml</code>. Render both environments. Expect a staging probe on <code>/ready</code> and an identical production manifest.<span id="extra"></span></p></div>
+            </section>
+            <section class="frame" data-stage="Approval">
+              <p class="state alert">03 / Your decision</p><h3>Ready to build?</h3>
+              <p>Read the plan and the evidence. A clarification starts research and planning again. The new review gets a new approval key. No implementation starts until you approve.</p>
+              <div class="samples" role="group" aria-label="Example decision" hidden>
+                <button id="approve" type="button" aria-pressed="false">Approve plan</button>
+                <button id="clarify" type="button">Add a note</button>
+              </div>
+              <div class="excerpt"><span id="plan">Review A · awaiting approval</span><p id="decision" aria-live="polite">Approve this exact plan or ask for a README note as well.</p></div>
+            </section>
+            <section class="frame" data-stage="Build">
+              <p class="state">04 / Niten</p><h3>Change one value.</h3>
+              <p>Niten captures the starting files. Opus edits the staging override and runs the checks. Astra reviews the stage and then the whole change against the starting snapshot.</p>
+              <div class="excerpt"><span>Final review · complete</span><p>Staging renders the probe. The production comparison is empty.<span id="note"></span> No deployment took place.</p></div>
+            </section>
+            <section class="frame" data-stage="Accept">
+              <p class="state ready">05 / Kagami</p><h3>Did we meet the request?</h3>
+              <p>Astra derives criteria from your words before seeing the plan. In the same thread it inspects the result. Kagami confirms quotes in Niten’s accepted files. You get the report before committing.</p>
+              <div class="excerpt"><span>done · PASS · example report</span><p><code>staging.yaml:8</code> enables readiness. <code>production.yaml:8</code> still disables it.<span id="accepted"></span> This check covers the local change.</p></div>
+            </section>
+          </article>
+          <div class="playback" hidden><span id="counter" aria-live="polite"></span><div><button id="back" type="button">Back</button><button id="forward" type="button">Next step</button></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="install" id="install" aria-labelledby="install-title">
+      <div class="install-inner wrap">
+        <div><p class="kicker"><span aria-hidden="true"></span> Quick start</p><h2 id="install-title">Install <em>Kurama</em></h2>
+          <p>Use Git, Python 3.9+ and signed-in Claude Code and Codex clients on macOS or Linux. Run these commands in an empty folder. Keep all six clones in place. Start a fresh Claude Code session in your target worktree.</p>
+        </div>
+        <div class="terminal"><div class="command-head"><span>Terminal · family folder</span><button type="button" data-copy="commands" hidden>Copy commands</button></div>
+          <pre id="commands">for project in shinobi shogun niten kagami tengu kurama; do
+  git clone "https://github.com/killabayte/$project.git"
+done
+python3 kurama/install.py
+python3 kurama/kurama.py doctor --local</pre>
+          <div class="command-head"><span>Claude Code · target worktree</span><button type="button" data-copy="invocation" hidden>Copy prompt</button></div>
+          <p id="invocation" class="prompt">/kurama --local Add a readiness probe to staging. Keep production unchanged.</p>
+          <span id="copy-status" class="sr" role="status"></span>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><a class="brand" href="#main"><span class="crest" aria-hidden="true"></span>Kurama</a><div><a href="https://killabayte.github.io/shinobi/">Shinobi guide</a><a href="https://killabayte.github.io/kagami/">Kagami guide</a><a href="https://github.com/killabayte/kurama/blob/main/docs/design.md">Recovery</a><a href="https://github.com/killabayte/kurama">Source on GitHub</a><a href="https://github.com/killabayte/kurama/blob/main/LICENSE">MIT license</a></div></footer>
+</body>
+</html>

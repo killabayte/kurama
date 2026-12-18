@@ -1,111 +1,135 @@
+[![Kurama field guide](media/kurama-cover.webp)](https://killabayte.github.io/kurama/)
+
 # Kurama · AI Solution Factory
 
 *Nine Skills. One Intelligence.*
 
-Give Kurama a DevOps task in Claude Code or the terminal. It gathers evidence, prepares a plan for your approval and coordinates the work through independent acceptance. The nine skills describe the full roadmap. This release covers the six engineering projects, including Kurama.
+Give Kurama a DevOps task in Claude Code or the terminal. It gathers evidence, prepares a plan for your approval and coordinates the work through independent acceptance. Nine skills describe the roadmap. This release covers the six engineering projects, including Kurama.
 
-[Local setup](#local-setup) · [Claude Code](#use-in-claude-code) · [Terminal](#use-in-a-terminal) · [Design and recovery](docs/design.md) · [Tests](#test)
+[Interactive guide](https://killabayte.github.io/kurama/#walkthrough) · [Offline guide](https://github.com/killabayte/kurama/archive/refs/heads/gh-pages.zip) · [Quick start](#quick-start) · [Settings](#settings) · [Recovery](docs/design.md) · [Integration](docs/integration.md)
 
-[Hakke](hakke/) is Kurama’s built-in Python orchestration engine. It coordinates five separate checkouts, records progress, and decides which stage should run next. It has no language model of its own. Tengu runs separately when you request an optimization review.
+## Quick start
 
-| Stage | Owner | Default profile |
-| --- | --- | --- |
-| Research | [Shinobi](https://github.com/killabayte/shinobi) | Claude Opus 5.5 xhigh with the official Exa plugin |
-| Plan and review | [Shogun](https://github.com/killabayte/shogun) | Claude Opus 5.5 high + Codex Astra 6.3 xhigh |
-| Implement and review | [Niten](https://github.com/killabayte/niten) | Claude Opus 5.5 high + Codex Astra 6.3 xhigh |
-| Acceptance | [Kagami](https://github.com/killabayte/kagami) | Codex Astra 6.3 max, two turns in one new thread |
-| Independent optimization | [Tengu](https://github.com/killabayte/tengu) | Separate frontier policy and budget, manual launch |
-
-These are the requested profiles in [models.json](models.json). Check access in your clients before a live run. Tengu maintains its own [frontier configuration](https://github.com/killabayte/tengu/blob/main/frontier.json).
-
-## Local setup
-
-Use Python 3.10+, Git, macOS or Linux, and authenticated Claude Code and Codex CLIs. The Python code uses the standard library. Keep six trusted checkouts side by side. Choose a folder separate from the projects you will work on. If a checkout already exists, keep it and check the revision before testing.
+Use macOS or Linux, Git, Python 3.9+ and signed-in Claude Code and Codex clients. Keep the six trusted clones together, outside the projects you change. From an empty folder run
 
 ```sh
-git clone https://github.com/killabayte/shogun.git shogun
-git clone https://github.com/killabayte/niten.git niten
-git clone https://github.com/killabayte/shinobi.git shinobi
-git clone https://github.com/killabayte/kagami.git kagami
-git clone https://github.com/killabayte/tengu.git tengu
-git clone https://github.com/killabayte/kurama.git kurama
-python3 shinobi/install.py
+for project in shinobi shogun niten kagami tengu kurama; do
+  git clone "https://github.com/killabayte/$project.git"
+done
 python3 kurama/install.py
-python3 kurama/kurama.py doctor
+python3 kurama/kurama.py doctor --local
 ```
 
-Shinobi's installer checks the official Exa plugin and installs it if missing. Complete authentication in Claude Code. Kurama's installer only links the Claude Code skill into the active configuration. It refuses to replace an unrelated installation. Keep the checkouts in place. Run the same installer with `--uninstall` to remove its link.
+Open a fresh Claude Code session in a disposable target worktree.
 
-The doctor checks paths, local CLI discovery, Exa registration and the Codex catalog. A passing check does not certify provider permissions, model access or Exa login. Use a disposable project without production credentials for your first live run. The shipped tests simulate provider responses.
+> /kurama --local Add a staging readiness probe. Keep production unchanged.
 
-### Upgrading from Murakumo
+Read the plan and assumptions. Approve that plan in a fresh message or ask for changes. Say when to implement it.
 
-Update the remote in your existing checkout with `git remote set-url origin https://github.com/killabayte/kurama.git`. Keep the checkout in place if other tools refer to it. Run `python3 install.py` from the updated checkout for `/kurama`. Existing `/murakumo` links and `python3 murakumo.py` still work. You can explicitly remove an old link with `python3 install.py --legacy --uninstall`.
+The installer only links the skill under `$CLAUDE_CONFIG_DIR/skills` or `~/.claude/skills`. Keep the clone in place. Use `python3 kurama/install.py --cli` to link `kurama` in `~/.local/bin` on your PATH. Add `--uninstall` to either command to remove its link.
 
-Kurama reuses a single existing state directory. If both `kurama` and `murakumo` exist under the state root, set `KURAMA_HOME` to the intended one. The new `KURAMA_HOME` and `KURAMA_FAMILY` variables take precedence over their `MURAKUMO_*` equivalents. Finish active work before updating checkouts.
+For public research, install the official Exa plugin with `claude plugin install exa@claude-plugins-official`, enable it and sign in. Run `doctor` without `--local`. It checks paths and plugin registration. Verify model access and authentication separately.
 
-## Use in Claude Code
+### From the terminal
 
-Open a trusted Git worktree. Start a fresh Claude Code session after installation.
-
-```text
-/kurama Add a staging readiness probe. Keep production unchanged.
-```
-
-Kurama collects the request and available corrections, runs research and planning, and stops for approval. Review the proposed stages and assumptions. Approve the specific plan in a fresh message or request changes. The Claude Code skill can run the CLI commands on your behalf. The CLI also works directly if the outer client restricts subprocesses or long-running work.
-
-## Use in a terminal
-
-To use the short command, run `python3 install.py --cli` from the Kurama checkout and include `~/.local/bin` in your PATH. Then run `kurama doctor` or `kurama --help` from any directory. The optional CLI installer is independent of the Claude Code link. Remove it with `python3 install.py --cli --uninstall` using the same Python interpreter and checkout.
-
-The commands below also work without installation. From the target worktree, set M to the absolute path of the CLI.
+With the CLI link on PATH, run this from your target worktree.
 
 ```sh
-M="$HOME/projects/kurama/kurama.py"
-python3 "$M" run --max-calls 20 <<'TASK'
+kurama run --local <<'TASK'
 Add a staging readiness probe. Keep production unchanged.
 TASK
 ```
 
-Read the research report and `plan.md` in the directory returned as `plan`. Only after approving the plan, set `ID` and `KEY` to the returned `id` and `approval_key` and run the following commands.
+Read the brief at `report` and the file `plan.md` under `plan`. Only after approval, use the returned `id` and `approval_key` for `ID` and `KEY`.
 
 ```sh
-python3 "$M" approve "$ID" "$KEY"
-python3 "$M" implement "$ID"
-python3 "$M" status "$ID"
-python3 "$M" budget "$ID"
+kurama approve "$ID" "$KEY"
+kurama implement "$ID"
+kurama status "$ID"
 ```
 
-The approval command records the decision and stops. Implementation also performs final review and independent acceptance. A recorded success requires **phase done and verdict PASS**. The result field points to a Markdown report. A zero exit code alone can mean that the next step needs your approval.
+## How it works
 
-| Command | What happens |
+[Hakke](hakke/) is Kurama’s built-in Python engine. It chooses the next step and saves progress. It has no model of its own.
+
+```mermaid
+flowchart TD
+    S[Shinobi gathers evidence] --> P[Shogun drafts and reviews]
+    P --> A{You approve?}
+    A -->|Clarify| S
+    A -->|Yes| N[Niten implements and reviews each stage]
+    N --> F[Final review]
+    F --> K[Kagami checks the request]
+    K -->|Pass| D[Acceptance report]
+    K -->|Implementation defect| N
+    K -->|Plan defect| P
+    K -->|Research gap| S
+    K -->|Blocked or conflicting| U[Pause for you]
+```
+
+Approval records your decision and stops. Implementation includes final review. Kagami derives criteria before seeing the plan. It then inspects the result and confirms each passing citation against the accepted files.
+
+## Outcomes
+
+| Response | What to do |
 | --- | --- |
-| `doctor` | Inspect local dependencies without generating tokens |
-| `run` or `plan` | Read stdin, run through plan review and stop for approval |
-| `research` | Stop after the sealed brief. Resume to plan |
-| `list` / `status ID` | Find runs or read the latest saved checkpoint |
-| `approve ID KEY` | Bind a human decision to one reviewed plan |
-| `implement ID` | Advance approved work through Niten and Kagami |
-| `verify ID` | Check an already complete Niten result. Stop before any repairs |
-| `clarify ID` | Append user text from stdin, invalidate the approval and replan |
-| `resume ID` | Continue from a checkpoint, respecting all gates |
-| `budget ID` | Show model call reservations and available usage |
-| `optimize` | Open an interactive Tengu review outside the delivery workflow |
+| `researched` | Read the sealed brief. Use `resume ID` to plan. |
+| `awaiting_approval` | Review the plan. Use `approve ID KEY` or send a correction on stdin to `clarify ID`. |
+| `ready` | Start the approved work with `implement ID`. |
+| `needs_input` or an interruption | Read `status ID` and inspect partial changes before retrying. |
+| `done` with `PASS` | Read the Markdown card at `result`. Acceptance covers the recorded snapshot. |
 
-Use `--turns` with a JSON array of user messages on stdin to preserve ordered corrections. Repeat `--repo PATH` for additional authorized targets. `--local` limits Shinobi's research to local sources. It still requires the enabled Exa plugin and a hosted model. Other agents retain their configured access.
+Check before you commit. `verify ID` checks a complete result again and stops before repairs. A zero exit alone can mean Kurama is waiting for approval.
 
-## Costs and recovery
+## Settings
 
-The default ceiling is 32 orchestration call units and three automatic repair rounds per task scope. Set `--max-calls N` and `--max-repairs N` at creation. A straightforward one-stage run reserves eight units. Kagami reserves two for its two turns. Calls to tools inside a model session and the surrounding Claude conversation are outside this count. This is a limit on dispatched turns, not a currency cap. Usage estimates cover only telemetry available from the clients.
+| Stage | Requested profile in [models.json](models.json) |
+| --- | --- |
+| Shinobi research | Claude Opus 5.5 · xhigh |
+| Shogun plan and review | Claude Opus 5.5 · high + Codex Astra 6.3 · xhigh |
+| Niten implementation and review | Claude Opus 5.5 · high + Codex Astra 6.3 · xhigh |
+| Kagami acceptance | Codex Astra 6.3 · max, two turns in one new thread |
 
-After an interruption use status first. If an output was saved, resume reuses it. If execution is uncertain, inspect the worktree and any remaining processes before `resume ID --retry`. After a budget stop use `resume ID --extend N` to add units. A fresh clarification resets the repair count and preserves spending. Resume never rolls back files. See [design and failure modes](docs/design.md).
+| Option | Effect |
+| --- | --- |
+| `--family PATH` or `KURAMA_FAMILY` | Parent of the sibling clones. Defaults to Kurama’s parent. |
+| `--models FILE` | Use a copy of the manifest for a new run. Put global options before the command. |
+| `KURAMA_HOME` | Private state directory outside targets. Defaults to `$XDG_STATE_HOME/kurama` or `~/.local/state/kurama`. |
+| `--repo PATH` / `--turns` | Add an authorized worktree per flag or pass ordered user messages as a JSON array on stdin. |
+| `--local` or `SHINOBI_OFFLINE=1` | Limit Shinobi to local sources. Hosted models still run. Other stages keep their own access. |
+| `--max-calls N` / `--max-repairs N` | Default to 32 call units per run and three automatic repairs per scope. |
 
-## Test
+One clean stage reserves eight units. Each extra stage adds two. Tool use and your outer conversation are separate. Check `budget ID` before extending a limit. See [commands and exit codes](docs/integration.md).
 
-```sh
-cd kurama
-python3 -m unittest discover -s tests -v
-TEST_FAMILY="$PWD/.." python3 -m unittest discover -s tests -v
-```
+## Data and safety
 
-The first command runs isolated tests and skips integration cases unless TEST_FAMILY is set. The second also exercises all five trusted sibling checkouts. The tests substitute local Claude and Codex executables and use disposable Git worktrees. No provider account is required for these tests.
+- Use dedicated worktrees without production credentials. Review client permissions. The Niten lead requests local edits. No automatic rollback.
+- Redact sensitive details. Requests, excerpts and reports may reach providers and remain on disk in plain text. Keep state private.
+- Use `list` to find a run. Keep paths and checkouts stable until it finishes. [Recovery](docs/design.md) explains when a retry can repeat work.
+
+## The family
+
+| Project | Role |
+| --- | --- |
+| [Shinobi](https://github.com/killabayte/shinobi) | Research and evidence |
+| [Shogun](https://github.com/killabayte/shogun) | Plan and independent review |
+| [Niten](https://github.com/killabayte/niten) | Staged implementation and review |
+| [Kagami](https://github.com/killabayte/kagami) | Independent acceptance |
+| **Kurama** | Coordinate delivery with your approval |
+| [Tengu](https://github.com/killabayte/tengu) | Periodic review of all six projects |
+
+`kurama optimize` prints a local and public review prompt. Start `/tengu` yourself in the family folder. Tengu owns its profile and costs. Nothing runs on a schedule.
+
+## Upgrading from Murakumo
+
+Finish active runs first. Keep the checkout in place and link `/kurama`. This release keeps `murakumo.py`, `/murakumo`, `install.py --legacy`, `MURAKUMO_HOME` and `MURAKUMO_FAMILY`. The `KURAMA_*` names win. Kurama reuses a lone `murakumo` state directory. If both roots exist, select one with `KURAMA_HOME`.
+
+The old CLI wrapper still works. The new installer refuses to replace it. To switch to a link, delete the old wrapper at `~/.local/bin/kurama` and run `python3 kurama/install.py --cli` from the family folder. See the [1.0.0 release notes](docs/release.md).
+
+## Development
+
+- `make test` runs isolated tests. `make test-family` also exercises all five trusted checkouts with simulated clients. Set `FAMILY=/path` to use another folder. [CI](.github/workflows/ci.yml) pins the tested revisions.
+- Run `/improve-kurama` in this checkout for the [improvement cycle](improve/README.md).
+- Preview with `python3 -m http.server 8000 --directory site`. `make publish-site` publishes the committed guide to `gh-pages`.
+
+[MIT license](LICENSE) · Font licenses for [DM Sans](site/assets/fonts/dm-sans-LICENSE.txt) and [Instrument Serif](site/assets/fonts/instrument-serif-LICENSE.txt)

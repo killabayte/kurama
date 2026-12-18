@@ -1,0 +1,61 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: make test
+      - run: node --check site/guide.js
+
+  family:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: kurama
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/checkout@v4
+        with:
+          repository: killabayte/shogun
+          ref: e6a372eb1f710ec8a3b00182d99a39c749c28280
+          path: shogun
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: killabayte/niten
+          ref: b346afa11b02ae4f819dafbde4641873a9bc300c
+          path: niten
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: killabayte/shinobi
+          ref: 355d937a861812be1c30e3a17297c9030658be3e
+          path: shinobi
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: killabayte/kagami
+          ref: a68626703063935ed5780569f99d4a2352e7b092
+          path: kagami
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: killabayte/tengu
+          ref: 22a5ae99215afb002bc24e5f61698102c66c128a
+          path: tengu
+          persist-credentials: false
+      - run: make test-family
+        working-directory: kurama

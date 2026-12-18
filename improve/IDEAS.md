@@ -1,0 +1,25 @@
+# Ideas
+
+One R number per cause. Done means implemented on a candidate branch until the owner merges it. Keep the next check with each open item.
+
+| ID | Owner and source | Status | Decision |
+| --- | --- | --- | --- |
+| R1 | Kurama and Kagami K16 | Done | Simulate completed inspection and confirmed lines. Isolate client settings. Restore Kurama to Kagami’s caller tests. |
+| R2 | Kurama K13, Niten N11 | Done | Compare version and final digest before replay. If an older Niten omits them, request a fresh check. |
+| R3 | Kurama K14 | Done | Escape both Unicode line separators in Background. Shogun’s direct clarification path remains open under S4. |
+| R4 | Kurama and Kagami K9 | Done | Pass the saved environment profile. Retire the separate file and flag in Kagami. |
+| R5 | Kagami K7 | Open | Measure criteria drift and missed defects with K11 before changing the blind turn or two-unit reservation. |
+| R6 | Kurama and Shinobi S2, S3 | Done | Compare excerpts after normalizing whitespace before sealing. Offer requirements with turn citations. Keep Shinobi’s relabelling for other researchers. |
+| R7 | Shinobi S12 | Done | Publish one whole policy before switching readers. Remove the short fallback after 355d937 leaves the supported pins. |
+| R8 | Kurama S13 | Done | Skip Exa for local research and `doctor --local`. Explain manual installation for online use. |
+| R9 | Kurama and Tengu T3, T4 | Done | Hand off to the native skill. Remove the launch bridge. The skill owns tool restrictions. Tests inherit no Tengu settings. |
+| R10 | Shinobi K18, T5 and Kagami S10 note | Done | Correct names and pins. Tengu alone runs the example. Kagami already dropped the shared settings claim. |
+| R11 | Niten K19, K20 | Rejected here | Replacement objects and ignored implementation sources are outside this change. Revisit with an ordinary failure in Niten. |
+| R12 | Kurama | Rejected | No guards for planted links, shell tricks, hostile Git objects or a competing operator. Revisit only if the threat model changes. |
+| R13 | Kurama | Open | Reassess Murakumo aliases after migration. Keep discovery of existing work until users can locate old runs safely. |
+| R14 | Shogun I11 and Niten N11 | Done | Document the existing caller commands and review fields. Niten exposes only the two additional identifiers needed here. Kagami K5’s wider inventory remains open. |
+| R15 | Niten N2 | Open | New plan versions capture a new baseline. Check an early edit across replanning before attempting cross-version snapshot reuse. |
+| R16 | Kurama and Tengu | Open | Consider removing `optimize` and its caller tests and CI checkouts if the native skill instructions suffice. |
+| R17 | Kurama | Open | Give the researcher the reason for the last rejection on retry. Check whether it corrects the brief. |
+| R18 | Kurama and Shinobi | Open | A 401-character public quote rejects the entire brief. Look for a way to correct it without repeating research. |
+| R19 | Kurama | Open | Check whether the undocumented `Task` entry in both skills’ `disallowed-tools` lists still serves a purpose. |

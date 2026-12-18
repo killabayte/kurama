@@ -100,8 +100,10 @@ def validate(config):
             if (not re.fullmatch(r"[A-Za-z0-9][\w.:/-]*", spec[name])
                     or spec[level] not in ("low", "medium", "high", "xhigh", "max", "ultra")):
                 raise Stop(f"Bad model configuration for {key}")
-    if config["kagami"]["effort"] != "max" or config["shinobi"]["effort"] != "xhigh":
-        raise Stop("Kagami requires max and Shinobi requires xhigh")
+    if config["kagami"]["effort"] not in ("high", "xhigh", "max", "ultra"):
+        raise Stop("Unsupported Kagami effort")
+    if config["shinobi"]["effort"] != "xhigh":
+        raise Stop("Kurama pins Shinobi at xhigh")
 
 
 def create(repos, family, config, turns, limit, repairs, local):
@@ -120,7 +122,6 @@ def create(repos, family, config, turns, limit, repairs, local):
                  max_calls=limit, max_repairs=repairs, repairs=0, calls=[], events=[],
                  handoffs=[], approval=None, plan=None, findings=None, pending=None)
     atomic(path/"task.md", "\n\n".join(turns))
-    atomic(path/"kagami.json", {"solo": {"model": config["kagami"]["model"], "kagami": "max"}})
     save(path, state, "created")
     return path
 

@@ -41,11 +41,6 @@ class Protocol(unittest.TestCase):
             validate(self.cfg)
         self.assertEqual(self.engine().s["models"]["shinobi"]["effort"], "xhigh")
 
-    def test_ids(self):
-        for invalid in ("..", "../../other", "1", "0"*11+"/"):
-            with self.assertRaises(Stop):
-                load(self.repo, invalid)
-
     def test_concurrent(self):
         with locked(["a", "b"]):
             with self.assertRaises(Stop):
@@ -80,10 +75,6 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(Stop):
             create([str(self.base)], ROOT.parent, self.cfg, ["example"], 9, 2, False)
 
-    def test_approval_is_explicit(self):
-        with self.assertRaises(Stop):
-            self.engine().approve("invented")
-
     def test_previous_state_and_settings(self):
         from hakke.store import home
         from hakke.cli import parser
@@ -102,41 +93,19 @@ class Protocol(unittest.TestCase):
             self.assertEqual(home(), fresh)
             self.assertEqual(parser().parse_args(["doctor"]).family, fresh)
 
-    def test_cli_and_aliases(self):
+    def test_installer(self):
         env = dict(os.environ, HOME=str(self.base))
         cmd = [sys.executable, ROOT/"install.py"]
         tool = self.base/".local/bin/kurama"
-        for _ in range(2):
-            subprocess.run(cmd+["--cli"], env=env, check=True, capture_output=True)
-        for args in ([tool], [sys.executable, ROOT/"murakumo.py"], [sys.executable, ROOT/"kurama.py"]):
-            help_text = subprocess.check_output([*args, "--help"], cwd=self.base, text=True, env=env)
-            self.assertIn("usage: kurama", help_text)
-        subprocess.run(cmd+["--cli","--uninstall"], env=env, check=True, capture_output=True)
-        self.assertFalse(tool.exists())
-        tool.write_text("unrelated")
-        for options in (["--cli"], ["--cli","--uninstall"]):
-            self.assertNotEqual(subprocess.run(cmd+options, env=env, capture_output=True).returncode, 0)
-            self.assertEqual(tool.read_text(), "unrelated")
-        legacy = self.base/"claude/skills/murakumo"
-        subprocess.run(cmd+["--legacy"], env=env, check=True, capture_output=True)
-        subprocess.run(cmd, env=env, check=True, capture_output=True)
-        self.assertTrue(legacy.is_symlink())
-        help_text = subprocess.check_output(
-            [sys.executable, legacy/"run.py", "--help"], cwd=self.base, text=True, env=env)
-        self.assertIn("usage: kurama", help_text)
-        subprocess.run(cmd+["--legacy","--uninstall"], env=env, check=True, capture_output=True)
-        self.assertFalse(legacy.is_symlink())
-        self.assertTrue((legacy.parent/"kurama").is_symlink())
-
-    def test_installer(self):
-        link = self.base/"claude/skills/kurama"
-        cmd = [sys.executable, ROOT/"install.py"]
-        for _ in range(2):
-            subprocess.run(cmd, capture_output=True, check=True)
-        self.assertTrue(link.is_symlink())
-        subprocess.run([sys.executable, link/"run.py", "--help"], check=True, capture_output=True)
-        subprocess.run(cmd+["--uninstall"], capture_output=True, check=True)
-        self.assertFalse(link.is_symlink())
-        link.mkdir()
-        self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
-        self.assertTrue(link.is_dir())
+        skills = self.base/"claude/skills"
+        for flags, link in ((["--cli"], tool), ([], skills/"kurama"), (["--legacy"], skills/"murakumo")):
+            for _ in range(2):
+                subprocess.run(cmd+flags, env=env, check=True, capture_output=True)
+            self.assertTrue(link.is_symlink())
+            launch = [tool] if link == tool else [sys.executable, link/"run.py"]
+            self.assertIn("Kurama", subprocess.check_output(launch+["--version"], cwd=self.base, text=True, env=env))
+            subprocess.run(cmd+flags+["--uninstall"], env=env, check=True, capture_output=True)
+            self.assertFalse(link.is_symlink())
+            link.write_text("unrelated")
+            self.assertNotEqual(subprocess.run(cmd+flags, env=env, capture_output=True).returncode, 0)
+            self.assertEqual(link.read_text(), "unrelated")

@@ -1,4 +1,4 @@
-"""The only boundary to the five checkouts and their local clients."""
+"""The only boundary to the delivery helpers and their local clients."""
 import json
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ PATHS = {
     "shogun": "shogun/.claude/skills/shogun/shogun.py",
     "niten": "niten/skills/niten/scripts/niten.py",
     "kagami": "kagami/verify.py",
-    "tengu": "tengu/session.py",
+    "screen": "shinobi/skills/shinobi/scripts/sources.py",
 }
 
 
@@ -71,8 +71,8 @@ TEXT = dict(type="string")
 NUM = dict(type="integer")
 RESEARCH = obj(
     english=array(TEXT), summary=TEXT,
-    local=array(obj(repo=NUM, path=TEXT, start=NUM, end=NUM)),
-    external=array(obj(id=TEXT, title=TEXT, locator=TEXT, version=TEXT, accessed=TEXT, note=TEXT)),
+    local=array(obj(repo=NUM, path=TEXT, start=NUM, end=NUM, excerpt=TEXT)),
+    external=array(obj(id=TEXT, title=TEXT, locator=TEXT, version=TEXT, accessed=TEXT, quote=TEXT, note=TEXT)),
     no_match=array(obj(repo=NUM, reason=TEXT)), web_skip=TEXT,
     findings=array(obj(kind=TEXT, claim=TEXT, refs=array(TEXT), impact=TEXT)),
     gaps=array(obj(question=TEXT, impact=TEXT, blocking=dict(type="boolean"))), blocked=TEXT)
@@ -80,7 +80,7 @@ WORK = obj(changes=TEXT, checks=TEXT, observations=TEXT, blocked=TEXT)
 
 
 def shinobi_module(path):
-    # Import only from the explicit trusted family checkout.
+    # Only the two preflights published in Shinobi’s integration contract.
     import importlib.util
     spec = importlib.util.spec_from_file_location("shinobi_"+path.stem, required(path))
     module = importlib.util.module_from_spec(spec)
@@ -93,8 +93,7 @@ def plugin(path):
 
 
 def screen(family, turns):
-    sources = tools(family)["shinobi"].with_name("sources.py")
-    guard = shinobi_module(sources)
+    guard = shinobi_module(tools(family)["screen"])
     for turn in turns:
         guard.clean(turn, "user message")
 
@@ -107,8 +106,10 @@ class Clients:
         model = state["models"]["shogun"]
         # Never inherit a custom downstream launcher from a different project.
         self.env = {k:v for k, v in os.environ.items() if not k.startswith("GIT_")
-                    and k not in ("NITEN_CODEX", "CLAUDE_CODE_EFFORT_LEVEL")}
-        self.env.update(SHOGUN_PLANNER=model["model"], SHOGUN_PLANNER_EFFORT=model["effort"],
+                    and k not in ("NITEN_CODEX", "KAGAMI_CODEX", "CLAUDE_CODE_EFFORT_LEVEL")}
+        check = state["models"]["kagami"]
+        self.env.update(KAGAMI_MODEL=check["model"], KAGAMI_EFFORT=check["effort"],
+                        SHOGUN_PLANNER=model["model"], SHOGUN_PLANNER_EFFORT=model["effort"],
                         SHOGUN_REVIEWER=model["reviewer"], SHOGUN_REVIEWER_EFFORT=model["reviewer_effort"],
                         NITEN_SHOGUN=str(self.deps["shogun"]), SHINOBI_HOME=str(folder/"research"))
 
@@ -117,7 +118,10 @@ class Clients:
                       self.root, self.env, stdin, (0, 1, 2) if key == "kagami" else (0,))
 
     def exa(self):
-        plugin(self.deps["exa"])
+        if not self.s["local"]:
+            if os.getenv("SHINOBI_OFFLINE") == "1":
+                raise Stop("This run needs online research. Start a new local run or unset SHINOBI_OFFLINE.")
+            plugin(self.deps["exa"])
 
     def claude(self, key, instruction, packet, schema):
         cfg = self.s["models"][key]
@@ -150,16 +154,21 @@ class Clients:
         return {"data": data, "usage": response.get("usage") or {}, "usd": response.get("total_cost_usd")}
 
     def research(self):
-        guide = self.deps["shinobi"].parents[1]/"SKILL.md"
-        policy = guide.read_text(encoding="utf-8").split("## 3.", 1)[1].split("## 4.", 1)[0]
+        guide = self.deps["shinobi"].parents[1]/"research-policy.md"
+        # Compatibility with Shinobi 355d937, before the standalone policy.
+        policy = guide.read_text(encoding="utf-8") if guide.is_file() else (
+            "Search only public product terms. Never send prompts, code, paths, private names or IDs. "
+            "Open primary sources, check dates and versions, and flag missing decisive evidence as blocking.")
         return self.claude("shinobi", """You are the sole Shinobi researcher. Read scoped repositories
 using read-only tools. Never read credentials, private keys, state files, .env or unrelated data.
 The caller handles persistence. Return one faithful English rendering per original turn in order.
 For local evidence use 1-based repo numbers, tracked relative paths and inclusive line ranges of at most 120 lines and 12,000 characters each. Cite
-them as L1, L2 etc in array order. T1, T2 etc refer to user turns. Give no_match reasons per repo
+them as L1, L2 etc in array order. Copy the exact excerpt, including indentation, without line
+numbers or a final newline. Use short ranges. T1, T2 etc refer to user turns. Give no_match reasons per repo
 with no evidence. External sources use W1, W2 for web, P1 for papers, I1 for explicitly authorized
-internal evidence, with actual version, ISO date, locator and note. Explain web_skip if no web evidence.
-Each finding needs references and kind fact, risk, assumption, alternative or conflict. No fabricated
+internal evidence, with actual version, ISO date, locator and note. Include an exact quote
+(up to 400 characters) for public evidence and an empty quote for internal evidence. Explain web_skip if no web evidence.
+Each finding needs references and kind requirement (cite a T turn), fact, risk, assumption, alternative or conflict. No fabricated
 citations. Mark uncertainty. In local mode do not call external tools. Online use Exa for searches.
 If Exa fails or cannot authenticate in online mode, return blocked. Address any prior verifier gaps.
 """ + policy, {"turns": self.s["turns"], "repos": self.s["repos"], "local_only": self.s["local"],
@@ -176,9 +185,9 @@ If Exa fails or cannot authenticate in online mode, return blocked. Address any 
         run = self.call("shinobi", "init", "--json", *args, stdin=encode(pairs))["run"]
         for i, row in enumerate(data["local"], 1):
             result = self.call("shinobi", "read", run, row["repo"], row["path"], row["start"], row["end"])
-            if f"L{i}" not in result:
-                raise Stop("Shinobi citation numbering changed")
-        sources = {s["id"]:{k:v for k, v in s.items() if k != "id"} for s in data["external"]}
+            if result[f"L{i}"]["excerpt"].split() != row["excerpt"].split():
+                raise Stop(f"Shinobi excerpt L{i} differs from the research. Read it again.")
+        sources = {s["id"]:{k:v for k, v in s.items() if k != "id" and (k != "quote" or v)} for s in data["external"]}
         if len(sources) != len(data["external"]):
             raise Stop("Duplicate source IDs")
         body = {k:data[k] for k in ("summary", "findings", "gaps", "web_skip")}
