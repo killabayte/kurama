@@ -174,8 +174,12 @@ class Pipeline(unittest.TestCase):
 
     def test_changed_excerpt(self):
         self.env["STALE"]="1"
-        self.assertIn("excerpt L1", self.cli("run", task="Research", code=2)["reason"])
+        row=self.cli("run", task="Research", code=2)
+        self.assertIn("excerpt L1", row["reason"])
         self.assertEqual(self.events(), ["shinobi"])
+        del self.env["STALE"]
+        self.assertEqual(self.cli("resume", row["id"], "--retry")["phase"], "awaiting_approval")
+        self.assertEqual(self.events()[1:3], ["shinobi", "rejection: " + row["reason"]])
 
     def test_loop(self):
         run=self.ready("--max-repairs", "0")

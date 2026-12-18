@@ -117,7 +117,8 @@ class Engine:
             s["pending"] = None
             save(self.path, s, "operator acknowledged an interrupted call")
         elif s["phase"] == "needs_input" and s.get("retry"):
-            self.step(s["retry"], "operator requested retry")
+            self.step(s["retry"], "operator requested retry",
+                      last_rejection=s["reason"] if s["retry"] == "research" else None)
         else:
             raise Stop("No interrupted or blocked step to retry")
 
@@ -185,7 +186,7 @@ class Engine:
         s.update(research=research, report=result["report"])
         if result["status"] != "ready":
             return self.wait(result["blockers"], "research")
-        self.step("researched", "evidence sealed")
+        self.step("researched", "evidence sealed", last_rejection=None)
 
     def handoff(self):
         s = self.s

@@ -170,9 +170,10 @@ internal evidence, with actual version, ISO date, locator and note. Include an e
 (up to 400 characters) for public evidence and an empty quote for internal evidence. Explain web_skip if no web evidence.
 Each finding needs references and kind requirement (cite a T turn), fact, risk, assumption, alternative or conflict. No fabricated
 citations. Mark uncertainty. In local mode do not call external tools. Online use Exa for searches.
-If Exa fails or cannot authenticate in online mode, return blocked. Address any prior verifier gaps.
+If Exa fails or cannot authenticate in online mode, return blocked. Address any prior verifier gaps
+and the reason in last_rejection.
 """ + policy, {"turns": self.s["turns"], "repos": self.s["repos"], "local_only": self.s["local"],
-               "verifier": self.s["findings"]}, RESEARCH)
+               "verifier": self.s["findings"], "last_rejection": self.s.get("last_rejection")}, RESEARCH)
 
     def seal(self, data):
         turns = self.s["turns"]

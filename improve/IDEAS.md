@@ -20,6 +20,8 @@ One R number per cause. Done means implemented on a candidate branch until the o
 | R14 | Shogun I11 and Niten N11 | Done | Document the existing caller commands and review fields. Niten exposes only the two additional identifiers needed here. Kagami K5’s wider inventory remains open. |
 | R15 | Niten N2 | Open | New plan versions capture a new baseline. Check an early edit across replanning before attempting cross-version snapshot reuse. |
 | R16 | Kurama and Tengu | Open | Consider removing `optimize` and its caller tests and CI checkouts if the native skill instructions suffice. |
-| R17 | Kurama | Open | Give the researcher the reason for the last rejection on retry. Check whether it corrects the brief. |
-| R18 | Kurama and Shinobi | Open | A 401-character public quote rejects the entire brief. Look for a way to correct it without repeating research. |
-| R19 | Kurama | Open | Check whether the undocumented `Task` entry in both skills’ `disallowed-tools` lists still serves a purpose. |
+| R17 | Kurama | Done | A research retry passes the stored rejection as `last_rejection`. Sealing clears it. Next check: a live retry after a rejected brief. |
+| R18 | Kurama and Shinobi | Open | R17 now gives the retry Shinobi’s 400-character message. Close if the next over-long quote passes after one retry. |
+| R19 | Kurama | Done | Claude Code 2.1.63 renamed `Task` to `Agent` and keeps `Task` as an alias. The entry is redundant on current clients. Drop it with the next edit of each `SKILL.md`. |
+| R20 | Kurama, live trial 2026-12-18 | Done | The Niten lead runs with `acceptEdits`. An unapproved check command stopped the run at `needs_input`. Quick start now says to allow the plan’s checks in the target. |
+| R21 | Shogun, live trial 2026-12-18 | Done in Shogun f5de253 | The read-only reviewer could not bind 127.0.0.1 and opened an access finding. Shogun now treats this limit like Niten does. |
