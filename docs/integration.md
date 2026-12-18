@@ -6,18 +6,18 @@ Run `python3 kurama.py [--family DIR] [--models FILE] COMMAND` from the primary 
 
 | Command | Input and effect |
 | --- | --- |
-| `--version` / `doctor [--local]` | Version text or a JSON dependency check. No model turn. |
-| `research` / `run` / `plan` | Read stdin. With `--turns`, send a JSON array of user strings. Research stops after sealing. Run and plan go to approval. |
+| `--version` / `doctor [--local]` | Version text or a JSON dependency check. No model turn. `omokage` reports whether the optional clone is present. |
+| `research` / `run` / `plan` | Read stdin. With `--turns`, send a JSON array of user strings. Research stops after sealing. Run and plan go to approval. Repeatable `--memory FILE` adds one Omokage context packet per reader. |
 | `list` / `status ID` / `budget ID` | Run IDs and phases, a saved checkpoint or reservations with partial usage. |
 | `approve ID KEY` | Record a fresh human decision. Stop at `ready`. |
-| `implement ID` | Start or continue approved work through acceptance. |
+| `implement ID` | Start or continue approved work through acceptance. A run with memory first needs a fresh Omokage check receipt for every packet. |
 | `clarify ID` | Append one user message from stdin, retire approval and restart research. |
-| `resume ID [--retry] [--extend N]` | Continue through the next gate. Retry acknowledges partial effects. Extend adds call units. |
+| `resume ID [--retry] [--extend N]` | Continue through the next gate. Retry acknowledges partial effects. Extend adds call units. Approved work with memory needs the same receipts as `implement`. |
 | `verify ID` | Check a completed Niten result. Save the route without performing a repair. |
 
 Creation flags are `--local`, repeatable `--repo PATH`, `--max-calls N` and `--max-repairs N`. [Defaults](../README.md#settings) apply to new runs. Runs retain the family path and requested profiles.
 
-Read JSON on stdout. Progress and errors go to stderr. A run response includes `id`, `phase`, `next`, `run_dir`, `report` (research), `plan` (directory), `approval_key` at approval, `verdict`, `result`, `reason`, `pending` and limits. Paths can be null. Treat only `phase=done` and `verdict=PASS` as recorded acceptance. Never infer current delivery from a saved status.
+Read JSON on stdout. Progress and errors go to stderr. A run response includes `id`, `phase`, `next`, `run_dir`, `report` (research), `plan` (directory), `approval_key` at approval, `verdict`, `result`, `reason`, `pending` and limits. Paths can be null. A run with memory adds `memory`: one row per packet with `reader`, `scope`, `versions`, `sha256` and the `check` command, without fact values. Treat only `phase=done` and `verdict=PASS` as recorded acceptance. Never infer current delivery from a saved status.
 
 Exit 0 includes ordinary stops. Standalone verification exits 1 for a repair route. Exit 2 covers errors, a failed doctor and `needs_input`. An interrupted process can exit 130. Inspect status before retrying.
 
@@ -29,6 +29,7 @@ Exit 0 includes ordinary stops. Standalone verification exits 1 for a repair rou
 | [Shogun](https://github.com/killabayte/shogun) | Set planner and reviewer variables at handoff. Call `draft`, `review`, `status`, `stats --json`. Bind the review ID, digest and [handoff files](design.md). Put verifier observations only in Background. |
 | [Niten](https://github.com/killabayte/niten) | `NITEN_SHOGUN`, `start` with repositories, stages and reviewer flags, `review --stage` with evidence on stdin, `status`, `stats --json`. Require complete and no changed sources for acceptance. |
 | [Kagami](https://github.com/killabayte/kagami/blob/main/docs/integration.md) | `verify.py RUN --niten PATH` with `KAGAMI_MODEL` and `KAGAMI_EFFORT`. Accept exits 0, 1, 2. Route the verdict. The Markdown card sits beside `report.json`. |
+| [Omokage](https://github.com/killabayte/omokage/blob/main/docs/integration.md) | Optional. Read `context` output files: `payload` with schema `omokage.context.v1` and `sha256`, the digest of the canonical payload. Write the `check` input (`reader`, `versions`, `sha256`) to `RUN_DIR/check-READER.json` and print the command. The operator runs it, and `tee` saves the output as `RUN_DIR/current-READER.json`. Require `{"current": true}` there, at most 15 minutes old. Hakke never calls Omokage. |
 
 Niten b346afa lacks result identifiers. A fresh check uses Kagami’s before and after snapshot checks. Never replay a Kagami receipt unless Niten confirms both `version` and `result_sha256`.
 

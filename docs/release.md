@@ -1,3 +1,10 @@
+# Kurama 1.2.0 · 2026-12-18
+
+- Optional project memory from [Omokage](https://github.com/killabayte/omokage) 1.0.0. `run`, `plan` and `research` take `--memory FILE` once per reader. Kurama checks each packet’s digest without the key and rejects the run on a bad packet.
+- Each packet goes only to Shinobi, Shogun or the Niten lead. Kagami gets none. The approval key covers every packet.
+- `implement` and `resume` stop before approved work until you run the listed Omokage `check` commands. Each saves a receipt that Kurama reads. A receipt counts for 15 minutes. Kurama never runs Omokage and never sees the passphrase. See [design](design.md#memory).
+- `doctor` reports whether an Omokage clone is present. It stays optional. Runs without `--memory` behave as in 1.1.0, and their approval keys do not change.
+
 # Kurama 1.1.0 · 2026-12-18
 
 - Kurama no longer accepts the Murakumo names: `murakumo.py`, `/murakumo`, `install.py --legacy`, `MURAKUMO_HOME`, `MURAKUMO_FAMILY` and the `murakumo` state folder. Finish Murakumo runs with Kurama 1.0.0, or set `KURAMA_HOME` to the old state folder.

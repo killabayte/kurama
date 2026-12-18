@@ -23,6 +23,11 @@ def event(name):
 if "--json-schema" in args:
     spec=json.loads(arg("--json-schema"))["properties"]
     assert arg("--model") == "claude-opus-5-5"
+    role="shinobi" if "english" in spec else "shogun" if "plan" in spec else "niten"
+    seen=[name for name in ("shinobi", "shogun", "niten") if "only-"+name in prompt]
+    assert seen in ([], [role]), "memory reached another reader"
+    if seen:
+        event("memory "+role)
     if "english" in spec:
         event("shinobi")
         assert arg("--effort") == "xhigh" and "Bash" in arg("--disallowedTools")
@@ -83,7 +88,7 @@ else:
         print(json.dumps(dict(type="thread.started", thread_id=thread)))
         if "resume" not in args:
             event("blind")
-            assert "Stage 1:" not in prompt
+            assert "Stage 1:" not in prompt and "Omokage" not in prompt
             data=dict(criteria=["Readiness works"])
         else:
             event("inspect")

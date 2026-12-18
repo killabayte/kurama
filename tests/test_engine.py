@@ -1,13 +1,16 @@
+import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
-from hakke.engine import Engine, spent
-from hakke.store import ROOT, Stop, create, load, locked, read, stages, validate
+from hakke.engine import Engine, binding, spent
+from hakke.store import ROOT, Stop, create, load, locked, packets, read, stages, validate
 
 
 class Protocol(unittest.TestCase):
@@ -74,6 +77,47 @@ class Protocol(unittest.TestCase):
         self.assertEqual(spent(self.engine().s), 0)
         with self.assertRaises(Stop):
             create([str(self.base)], ROOT.parent, self.cfg, ["example"], 9, 2, False)
+
+    def test_memory_packets_bind_approval(self):
+        fact = dict(key="stage.probe", version=1, value="Use /ready", source="ADR-7", expires="2099-12-31")
+        def packet(digest=None, **changes):
+            body = dict(schema="omokage.context.v1", scope="p1", reader="shogun", facts=[fact])
+            body.update(changes)
+            raw = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+            return {"payload": body, "sha256": digest or hashlib.sha256(raw).hexdigest()}
+        def load(*rows):
+            files = [self.base/f"packet{i}.json" for i in range(len(rows))]
+            for file, row in zip(files, rows):
+                file.write_text(json.dumps(row))
+            return packets(files)
+        good = packet()
+        self.assertEqual([row["reader"] for row in load(good, packet(reader="niten"))], ["niten", "shogun"])
+        for bad in ([packet("0"*64)], [packet(reader="kagami")], [packet(schema="other")], [good, good],
+                    [packet(facts=[fact, fact])], [good["payload"]]):
+            with self.subTest(bad=bad), self.assertRaises(Stop):
+                load(*bad)
+        plan = self.base/"plan"
+        (plan/"sources/shinobi").mkdir(parents=True)
+        for name in ("plan.md", "context.md", "task.md", "settings.json", "sources/shinobi/report.md",
+                     "sources/shinobi/evidence.json"):
+            (plan/name).write_text("reviewed")
+        (plan/"state.json").write_text('{"review": {"id": "r1", "digest": "d1"}}')
+        engine = self.engine()
+        engine.s.update(plan=str(plan), stages=["Build"], phase="ready")
+        keys = {binding(engine.s)}
+        for row in (good, packet(facts=[dict(fact, version=2)])):
+            engine.s["memory"] = load(row)
+            keys.add(binding(engine.s))
+        self.assertEqual(len(keys), 3)
+        engine.s.update(key=binding(engine.s), approval=binding(engine.s))
+        receipt = self.folder/"current-shogun.json"
+        for text, age in (("", 0), ('{"current": true}', 3600)):
+            receipt.write_text(text)
+            os.utime(receipt, (time.time()-age,)*2)
+            with self.assertRaisesRegex(Stop, "fresh check"):
+                engine.drive()
+        receipt.write_text('{"current": true}')
+        self.assertTrue(engine.current())
 
     def test_previous_state_and_settings(self):
         from hakke.store import home

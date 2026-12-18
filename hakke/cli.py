@@ -8,8 +8,8 @@ import subprocess
 import sys
 
 from .clients import plugin, screen, tools
-from .engine import Engine, budget, report
-from .store import ROOT, Stop, create, load, locked, project, read, repo, save, validate
+from .engine import BUILD, Engine, budget, report
+from .store import ROOT, Stop, create, encode, load, locked, packets, project, read, repo, save, validate
 
 NEW = ("run", "research", "plan")
 
@@ -23,7 +23,7 @@ def positive(text):
 
 def parser():
     p = argparse.ArgumentParser(prog="kurama", description=__doc__)
-    p.add_argument("--version", action="version", version="Kurama 1.1.0")
+    p.add_argument("--version", action="version", version="Kurama 1.2.0")
     p.add_argument("--family", type=Path, default=os.getenv("KURAMA_FAMILY", ROOT.parent),
                    help="trusted parent of the sibling checkouts, used for new runs")
     p.add_argument("--models", type=Path, default=ROOT/"models.json")
@@ -37,6 +37,8 @@ def parser():
         c.add_argument("--repo", action="append", default=[], help="additional target Git worktree")
         c.add_argument("--turns", action="store_true", help="stdin is a JSON array of original messages")
         c.add_argument("--local", action="store_true", help="disable external research for Shinobi")
+        c.add_argument("--memory", action="append", default=[], metavar="FILE",
+                       help="Omokage context packet for one reader")
         c.add_argument("--max-calls", type=positive, default=32)
         c.add_argument("--max-repairs", type=int, default=3)
     for name in ("resume", "approve", "clarify", "implement", "verify", "budget", "status"):
@@ -64,6 +66,7 @@ def doctor(family, models, local):
             errors.append("Exa check failed. "+str(exc))
     return {"ready": not missing and all(clients.values()) and not errors, "local": local,
             "missing": missing, "clients": clients, "errors": errors, "models": config,
+            "omokage": (family/"omokage/omokage.py").is_file(),
             "scope": "Delivery dependencies only. Authentication and model access untested."}
 
 
@@ -86,8 +89,11 @@ def execute(args):
         if args.max_repairs < 0:
             raise Stop("Use a nonnegative repair limit")
         screen(family, turns)
+        memory = packets(args.memory)
+        screen(family, [encode(row["payload"]) for row in memory], "memory packet")
         targets = [root]+[str(repo(p)) for p in args.repo]
-        folder = create(targets, family, read(args.models), turns, args.max_calls, args.max_repairs, local)
+        folder = create(targets, family, read(args.models), turns, args.max_calls, args.max_repairs,
+                        local, memory)
         args.id = folder.name
         print("Run "+folder.name, file=sys.stderr, flush=True)
     folder, state = load(root, args.id)
@@ -101,7 +107,7 @@ def execute(args):
         if action == "approve":
             engine.approve(args.key)
             return report(state, folder)
-        if action == "implement" and state["phase"] not in ("ready", "work", "code_review"):
+        if action == "implement" and state["phase"] not in BUILD:
             raise Stop("Implementation requires a currently approved plan")
         if action == "verify":
             if state["phase"] not in ("verify", "done"):

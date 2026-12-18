@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,9 @@ import unittest
 
 BASE=Path(__file__).resolve().parents[1]
 FAMILY=os.environ.get("TEST_FAMILY")
+OMOKAGE=Path(FAMILY or ".")/"omokage/omokage.py"
+VENV=OMOKAGE.parent/".venv/bin/python"
+PYTHON=shlex.quote(str(VENV if VENV.is_file() else sys.executable))
 
 
 @unittest.skipUnless(FAMILY, "Set TEST_FAMILY to trusted sibling checkouts")
@@ -78,6 +82,45 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.cli("list")[0]["id"], run)
         self.cli("verify", run)
         self.assertEqual(self.events().count("blind"), 2)
+
+    def test_memory(self):
+        if not OMOKAGE.is_file() or subprocess.run(PYTHON+" -c 'import cryptography'", shell=True,
+                                                   capture_output=True).returncode:
+            self.skipTest("Needs an Omokage checkout and its cryptography package")
+        secret=self.tmp/"key"
+        secret.write_text("synthetic-only-passphrase\n")
+        def omokage(command, data=None, code=0):
+            # The operator's own terminal. Kurama gets neither this key nor the store.
+            with secret.open() as key:
+                p=subprocess.run(command, shell=True, text=True, capture_output=True, pass_fds=[key.fileno()],
+                                 input=json.dumps(data) if data else None,
+                                 env=dict(self.env, OMOKAGE_HOME=str(self.tmp/"vault"),
+                                          OMOKAGE_KEY_FD=str(key.fileno())))
+            self.assertEqual(p.returncode, code, p.stderr)
+            return json.loads(p.stdout) if p.stdout else None
+        tool=f"{PYTHON} {shlex.quote(str(OMOKAGE))} p1 %s --project"
+        omokage(tool % "init")
+        files=[]
+        for reader in ("shinobi", "shogun", "niten"):
+            pin={"key": "probe."+reader, "version": 1}
+            omokage(tool % "propose", dict(key=pin["key"], base=0, value="only-"+reader, source="ADR-7",
+                                           readers=[reader], expires="2099-12-31"))
+            omokage(tool % "confirm", pin)
+            files += ["--memory", self.tmp/(reader+".json")]
+            omokage(tool % "context"+" > "+shlex.quote(str(files[-1])), {"reader": reader,
+                                                                        "versions": {pin["key"]: 1}})
+        run=self.ready(*files)
+        self.assertIn("fresh check", self.cli("implement", run, code=2))
+        status=self.cli("status", run)
+        checks=[row["check"].replace("python3", PYTHON, 1) for row in status["memory"]]
+        for check in checks:
+            self.assertEqual(omokage(check), {"current": True})
+        self.assertEqual(self.cli("implement", run)["phase"], "done")
+        self.assertEqual(self.events(), ["memory shinobi", "shinobi", "memory shogun", "shogun", "review-plan",
+                                         "memory niten", "work", "review-1", "review-final", "blind", "inspect"])
+        omokage(tool % "revoke", pin)
+        self.assertIsNone(omokage(checks[0]))
+        self.assertEqual((Path(status["run_dir"])/"current-niten.json").read_text(), "")
 
     def test_stale_acceptance_receipt(self):
         run=self.ready()

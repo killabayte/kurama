@@ -100,7 +100,29 @@ def validate(config):
         raise Stop("Kurama pins Shinobi at xhigh")
 
 
-def create(repos, family, config, turns, limit, repairs, local):
+def packets(files):
+    """Check Omokage context packets without the key. Reject the run instead of dropping a fact."""
+    rows = {}
+    for file in files:
+        try:
+            box = read(Path(file))
+            body = box["payload"]
+            keys = [fact["key"] for fact in body["facts"]]
+            row = dict(reader=body["reader"], scope=body["scope"], sha256=box["sha256"], payload=body,
+                       versions={fact["key"]:fact["version"] for fact in body["facts"]})
+            raw = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+            if (body["schema"] != "omokage.context.v1" or row["reader"] not in ("shinobi", "shogun", "niten")
+                    or row["reader"] in rows or keys != sorted(row["versions"])
+                    or hashlib.sha256(raw).hexdigest() != row["sha256"]):
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError):
+            raise Stop(f"Rejected memory packet {file}. Pass unchanged Omokage context output, "
+                       "one packet per reader.") from None
+        rows[row["reader"]] = row
+    return [rows[name] for name in sorted(rows)]
+
+
+def create(repos, family, config, turns, limit, repairs, local, memory=()):
     validate(config)
     if any(home().is_relative_to(Path(r)) for r in repos):
         raise Stop("Choose KURAMA_HOME outside all target repositories")
@@ -114,7 +136,11 @@ def create(repos, family, config, turns, limit, repairs, local):
     state = dict(schema=1, id=run_id, repos=repos, family=str(family), models=config,
                  turns=turns, created=now(), phase="research", local=local,
                  max_calls=limit, max_repairs=repairs, repairs=0, calls=[], events=[],
-                 handoffs=[], approval=None, plan=None, findings=None, pending=None)
+                 handoffs=[], approval=None, plan=None, findings=None, pending=None,
+                 memory=list(memory))
+    for row in memory:
+        # The operator sends this request to Omokage. Kurama never holds the key.
+        atomic(path/f"check-{row['reader']}.json", {k:row[k] for k in ("reader", "versions", "sha256")})
     atomic(path/"task.md", "\n\n".join(turns))
     save(path, state, "created")
     return path

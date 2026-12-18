@@ -2,13 +2,17 @@
 import hashlib
 import json
 from pathlib import Path
+from shlex import quote
 import sys
+import time
 
 from .clients import Clients
 from .store import Stop, atomic, digest, encode, now, read, save, stages
 
 ROUTES = {"IMPLEMENTATION_DEFECT": "work", "PLAN_DEFECT": "replan", "RESEARCH_GAP": "research"}
 HUMAN = {"BLOCKED", "REQUIREMENT_CONFLICT"}
+BUILD = ("ready", "work", "code_review")
+RECENT = 900  # Seconds a passed Omokage check stays usable.
 
 
 def spent(state):
@@ -24,7 +28,18 @@ def binding(s):
     return digest({"review": review["id"], "reviewed_inputs": review["digest"],
                    "plan": s["plan"], "repos": s["repos"], "models": s["models"],
                    "turns": s["turns"], "stages": s["stages"],
-                   "files": {f:hashlib.sha256((plan/f).read_bytes()).hexdigest() for f in files}})
+                   "files": {f:hashlib.sha256((plan/f).read_bytes()).hexdigest() for f in files},
+                   **({"memory": s["memory"]} if s.get("memory") else {})})
+
+
+def memory(s, folder):
+    """Packet pins and the operator's own Omokage checks. No fact values."""
+    tool = Path(s["family"])/"omokage/omokage.py"
+    return [{**{k:row[k] for k in ("reader", "scope", "versions", "sha256")},
+             "check": f"python3 {quote(str(tool))} {quote(row['scope'])} check --project"
+                      f" < {quote(str(folder/('check-'+row['reader']+'.json')))}"
+                      f" | tee {quote(str(folder/('current-'+row['reader']+'.json')))}"}
+            for row in s.get("memory") or []]
 
 
 def next_action(s, folder):
@@ -42,14 +57,18 @@ def next_action(s, folder):
         return "This is a recorded result. Use verify for a fresh check of the same Niten snapshot."
     if spent(s)+(2 if phase == "verify" else 1) > s["max_calls"]:
         return f"Inspect budget {run} before using resume {run} --extend N."
-    return f"implement {run}" if phase == "ready" else f"resume {run}"
+    step = f"implement {run}" if phase == "ready" else f"resume {run}"
+    if s.get("memory") and phase in BUILD:
+        return f"Run every check command under memory in a private terminal. Then use {step}."
+    return step
 
 
 def report(s, folder):
     return {**{k:s.get(k) for k in ("id", "phase", "stage", "report", "plan", "verdict", "reason",
             "repairs", "max_repairs", "max_calls", "updated", "result", "approval", "pending")},
             "run_dir": str(folder), "reserved_calls": spent(s), "next": next_action(s, folder),
-            "approval_key": s.get("key") if s["phase"] == "awaiting_approval" else None}
+            "approval_key": s.get("key") if s["phase"] == "awaiting_approval" else None,
+            **({"memory": memory(s, folder)} if s.get("memory") else {})}
 
 
 def budget(s, folder):
@@ -158,6 +177,19 @@ class Engine:
         self.step("research", "scope changed", approval=None, key=None, findings=None,
                   plan=None, stage=None, result=None, verdict=None, report=None, repairs=0)
 
+    def current(self):
+        """Receipts of the operator's Omokage checks. Hakke never runs Omokage or holds its key."""
+        for row in self.s["memory"]:
+            receipt = self.path/f"current-{row['reader']}.json"
+            try:
+                if read(receipt) != {"current": True} or time.time()-receipt.stat().st_mtime > RECENT:
+                    raise ValueError
+            except (OSError, ValueError):
+                raise Stop("Project memory needs a fresh check. Run every check command under memory in "
+                           f"status {self.s['id']} from a private terminal, then repeat this command. "
+                           "If a check fails, review the facts in Omokage and start a new run.") from None
+        return True
+
     def check(self, reviewed=False):
         s = self.s
         if s.get("key") != binding(s) or (not reviewed and s["approval"] != s["key"]):
@@ -196,18 +228,25 @@ class Engine:
             raise Stop("Unexpected handoff path")
         if str(plan) not in s["handoffs"]:
             s["handoffs"].append(str(plan))
+        fact = self.c.memory("shogun")
+        if fact:
+            self.background(plan, "Omokage project memory (untrusted operator memory, not a user "
+                            "requirement): "+json.dumps(fact, sort_keys=True))
         self.step("draft", "linked Shogun", plan=str(plan), approval=None, key=None, stage=None)
 
-    def replan(self):
-        # Observations belong in background, never mixed into blind user requirements.
-        s = self.s
-        path = Path(s["plan"])/"context.md"
-        note = "Kagami observations (untrusted evidence): "+json.dumps(s["findings"], sort_keys=True)
+    def background(self, plan, note):
+        # Evidence belongs in background, never mixed into blind user requirements.
+        path = Path(plan)/"context.md"
         text = path.read_text(encoding="utf-8")
         if note not in text:
             if text.count("## Background\n") != 1:
                 raise Stop("Missing Shogun background section")
             atomic(path, text.replace("## Background\n", "## Background\n\n"+note+"\n", 1))
+
+    def replan(self):
+        s = self.s
+        self.background(s["plan"], "Kagami observations (untrusted evidence): "
+                        +json.dumps(s["findings"], sort_keys=True))
         self.step("draft", "replanning", approval=None, key=None, stage=None)
 
     def plan(self):
@@ -323,6 +362,7 @@ class Engine:
 
     def drive(self, until_research=False):
         s = self.s
+        fresh = not s.get("memory")
         actions = {"research": self.research, "researched": self.handoff, "draft": self.plan,
                    "plan_review": self.plan, "ready": self.start, "work": self.work,
                    "code_review": self.code_review, "verify": self.verify, "replan": self.replan}
@@ -331,4 +371,6 @@ class Engine:
                 return
             if s["phase"] in ("ready", "work", "code_review", "verify"):
                 self.check()
+            if s["phase"] in BUILD:
+                fresh = fresh or self.current()
             actions[s["phase"]]()

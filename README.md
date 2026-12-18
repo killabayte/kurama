@@ -4,7 +4,7 @@
 
 *Nine Skills. One Intelligence.*
 
-Give Kurama a DevOps task in Claude Code or the terminal. It gathers evidence, prepares a plan for your approval and coordinates the work through independent acceptance. Nine skills describe the roadmap. This release covers the six engineering projects, including Kurama.
+Give Kurama a DevOps task in Claude Code or the terminal. It gathers evidence, prepares a plan for your approval and coordinates the work through independent acceptance. Nine skills describe the roadmap. This release covers the six engineering projects, including Kurama, and optional project memory from Omokage.
 
 [Interactive guide](https://killabayte.github.io/kurama/#walkthrough) · [Offline guide](https://github.com/killabayte/kurama/archive/refs/heads/gh-pages.zip) · [Quick start](#quick-start) · [Settings](#settings) · [Recovery](docs/design.md) · [Integration](docs/integration.md)
 
@@ -98,10 +98,30 @@ Check before you commit. `verify ID` checks a complete result again and stops be
 | `--models FILE` | Use a copy of the manifest for a new run. Put global options before the command. |
 | `KURAMA_HOME` | Private state directory outside targets. Defaults to `$XDG_STATE_HOME/kurama` or `~/.local/state/kurama`. |
 | `--repo PATH` / `--turns` | Add an authorized worktree per flag or pass ordered user messages as a JSON array on stdin. |
+| `--memory FILE` | Add one Omokage context packet per reader. See [project memory](#project-memory). |
 | `--local` or `SHINOBI_OFFLINE=1` | Limit Shinobi to local sources. Hosted models still run. Other stages keep their own access. |
 | `--max-calls N` / `--max-repairs N` | Default to 32 call units per run and three automatic repairs per scope. |
 
 One clean stage reserves eight units. Each extra stage adds two. Tool use and your outer conversation are separate. Check `budget ID` before extending a limit. See [commands and exit codes](docs/integration.md).
+
+## Project memory
+
+Memory is optional. Without `--memory`, Kurama needs no Omokage and works as before.
+
+[Omokage](https://github.com/killabayte/omokage) keeps reviewed project facts in an encrypted local store. In your own terminal, export one context packet per reader. Then name the files when you start a run.
+
+```sh
+kurama run --memory ~/.local/state/omokage/demo01-shogun.json <<'TASK'
+Add a staging readiness probe. Keep production unchanged.
+TASK
+```
+
+- **Checked without the key.** A packet must be unchanged `context` output for `shinobi`, `shogun` or `niten`. Kurama compares its SHA-256 digest. Use at most one packet per reader. A bad packet rejects the run.
+- **One reader each.** Shinobi and the Niten lead get their own packet in the request. Shogun’s packet goes into `## Background` of the plan context as untrusted operator memory, apart from your requirements. Kagami gets no packet and writes its criteria without it.
+- **Bound to approval.** The approval key covers every packet. `status ID` lists reader, scope, versions and digest under `memory`.
+- **Checked before building.** `implement` and `resume` stop before approved work until every packet has a fresh check. Run each `check` command under `memory` in `status ID`, in a private terminal with Omokage’s Python environment. Each command asks for your passphrase, prints `{"current":true}` and saves that receipt in the run folder. Then repeat the Kurama command. A receipt counts for 15 minutes. If a check fails, review the facts in Omokage and start a new run with new packets.
+
+Kurama never runs Omokage, never opens the store and never asks for the passphrase. [Design](docs/design.md#memory) explains why. The run state and the plan context hold the packets in plain text. Anything that reads the plan folder can read Shogun’s packet.
 
 ## Data and safety
 
@@ -118,13 +138,14 @@ One clean stage reserves eight units. Each extra stage adds two. Tool use and yo
 | [Niten](https://github.com/killabayte/niten) | Implement: Opus builds each stage, Astra reviews it |
 | [Kagami](https://github.com/killabayte/kagami) | Independent acceptance of the finished change |
 | **Kurama** | Runs the whole chain, with your approval of the plan |
+| [Omokage](https://github.com/killabayte/omokage) | Reviewed project memory with limited context per skill |
 | [Tengu](https://github.com/killabayte/tengu) | Periodic review of all of the above |
 
 Start `/tengu` yourself in the family folder. Tengu owns its profile and costs. Nothing runs on a schedule.
 
 ## Development
 
-- `make test` runs isolated tests. `make test-family` also exercises all five trusted checkouts with simulated clients. Set `FAMILY=/path` to use another folder. [CI](.github/workflows/ci.yml) pins the tested revisions.
+- `make test` runs isolated tests. `make test-family` also exercises all five trusted checkouts with simulated clients. It runs the memory test against a real Omokage clone when one is present. Set `FAMILY=/path` to use another folder. [CI](.github/workflows/ci.yml) pins the tested revisions.
 - Run `/improve-kurama` in this checkout for the [improvement cycle](improve/README.md).
 - Preview with `python3 -m http.server 8000 --directory site`. `make publish-site` publishes the committed guide to `gh-pages`.
 
