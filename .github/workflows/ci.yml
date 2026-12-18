@@ -30,31 +30,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: killabayte/shogun
-          ref: e6a372eb1f710ec8a3b00182d99a39c749c28280
+          ref: 8659c37b3fffbbb9ca425a39a90217813cd2be78
           path: shogun
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: killabayte/niten
-          ref: b346afa11b02ae4f819dafbde4641873a9bc300c
+          ref: 8e9080359add8914605c715fc889d95cac370ada
           path: niten
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: killabayte/shinobi
-          ref: 355d937a861812be1c30e3a17297c9030658be3e
+          ref: 4145a023a14c46638cc9b2983f9e787888929184
           path: shinobi
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: killabayte/kagami
-          ref: a68626703063935ed5780569f99d4a2352e7b092
+          ref: d493b188c8e357f09c563071aa4d5a276dc7cd18
           path: kagami
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: killabayte/tengu
-          ref: 22a5ae99215afb002bc24e5f61698102c66c128a
+          ref: 1e234bddeea4e1890eeae9b5600198d0709be572
           path: tengu
           persist-credentials: false
       - run: make test-family
