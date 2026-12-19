@@ -130,9 +130,9 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.events(), ["memory shinobi", "shinobi", "memory shogun", "shogun", "review-plan",
                                          "memory niten", "work", "memory niten", "work", "review-1",
                                          "review-final", "blind", "inspect"])
-        for file in [*(self.tmp/"data").rglob("*"), *(self.app/".shogun").rglob("*")]:
-            if file.is_file():
-                self.assertNotIn("only-", file.read_text(errors="replace"), file)
+        # The receipt of the blocked call keeps the model's text. The state and Shogun's files hold no fact value.
+        self.assertEqual([file.name for file in [*(self.tmp/"data").rglob("*"), *(self.app/".shogun").rglob("*")]
+                          if file.is_file() and "only-" in file.read_text(errors="replace")], ["call-3.json"])
         omokage(tool % "revoke", pin)
         omokage(line, code=2)
 

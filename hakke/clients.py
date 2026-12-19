@@ -102,19 +102,9 @@ def screen(family, turns, label="user message"):
         guard.clean(turn, label)
 
 
-def hide(data, packet):
-    """Replace exact fact values in every string a packet reader returned. Seal needs turns and citations as is."""
-    for key, item in data.items() if isinstance(data, dict) else enumerate(data) if isinstance(data, list) else ():
-        if key not in ("english", "local", "external"):
-            data[key] = hide(item, packet)
-    for fact in packet["payload"]["facts"] if packet and isinstance(data, str) else []:
-        data = data.replace(fact["value"], "[memory]")
-    return data
-
-
 class Clients:
     def __init__(self, folder, state):
-        self.folder, self.s = folder, state
+        self.folder, self.s, self.values = folder, state, []
         self.deps = tools(state["family"])
         self.root = Path(state["repos"][0])
         model = state["models"]["shogun"]
@@ -135,17 +125,27 @@ class Clients:
         """This reader's packet, read again from the operator's file. Kagami and the reviewers get none."""
         for row in self.s.get("memory") or []:
             if row["reader"] == reader:
-                self.sent, = packets([row["path"]])
-                if self.sent["sha256"] != row["sha256"]:
+                packet, = packets([row["path"]])
+                if packet["sha256"] != row["sha256"]:
                     raise Stop(f"Memory packet {row['path']} changed. Restore it or start a new run.")
-                return self.sent
+                self.values += [fact["value"] for fact in packet["payload"]["facts"]]
+                return packet
         return None
 
     def shogun(self, action, plan):
-        """Only a draft takes the packet file. A memory run drops the planner's message: Hakke never reads it."""
+        """Only a draft takes the packet file. Shogun gives it to its planner only."""
         packet = self.memory("shogun") if action == "draft" else None
-        row = self.call("shogun", action, plan, *(["--memory", packet["path"]] if packet else []))
-        return {k:v for k, v in row.items() if k != "author_message" or not self.s.get("memory")}
+        return self.call("shogun", action, plan, *(["--memory", packet["path"]] if packet else []))
+
+    def hide(self, data):
+        """Replace the exact fact values that this process loaded in a pause reason, before it enters the state."""
+        if isinstance(data, list):
+            return [self.hide(item) for item in data]
+        if isinstance(data, dict):
+            return {key:self.hide(item) for key, item in data.items()}
+        for value in self.values if isinstance(data, str) else ():
+            data = data.replace(value, "[memory]")
+        return data
 
     def exa(self):
         if not self.s["local"]:

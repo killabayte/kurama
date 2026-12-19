@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from hakke.cli import main
-from hakke.engine import Engine, binding, nonce, spent
+from hakke.engine import Engine, binding, nonce, report, spent
 from hakke.store import ROOT, Stop, create, load, locked, now, packets, read, save, stages, validate
 
 
@@ -102,7 +102,7 @@ class Protocol(unittest.TestCase):
         # The fact expires today. The date is inclusive.
         self.assertEqual([row["reader"] for row in load(good, packet(reader="niten"))], ["niten", "shogun"])
         engine = self.engine()
-        engine.s.update(plan=str(self.base), stages=["Build"], approval="key", phase="needs_input", retry="work")
+        engine.s.update(plan=str(self.base), stages=["Build"], approval="key", phase="draft")
         with patch("hakke.engine.read", return_value={"review": {"id": "r1", "digest": "d1"}}), \
                 patch.object(Path, "read_bytes", return_value=b"reviewed"):
             keys = {binding(engine.s)}
@@ -112,14 +112,13 @@ class Protocol(unittest.TestCase):
         self.assertEqual(len(keys), 3)
         with self.assertRaisesRegex(Stop, "outside"):
             create([self.repo], ROOT.parent, self.cfg, ["Example"], 8, 2, False, [dict(path=self.repo+"/packet")])
-        # One pass over the whole answer before the receipt, at any depth. Turn renderings stay.
-        reply = {"author_message": "Use /ready", "gaps": [{"question": "Use /ready?"}], "english": ["Use /ready"]}
-        with patch.object(engine.c, "call", return_value=reply):
-            engine.model("shogun.draft", lambda:engine.c.shogun("draft", "plan"))
-            with patch.object(engine.c, "memory", side_effect=Stop):
-                engine.c.shogun("review", "plan")  # A review loads no packet.
-        self.assertEqual(read(self.folder/f"call-{engine.s['pending']}.json"),
-                         {"gaps": [{"question": "[memory]?"}], "english": ["Use /ready"]})
+        # A review loads no packet. A receipt stays as the model wrote it. Only the pause reason is cleaned.
+        row = {"status": "needs_input", "requests": ["Why Use /ready?"]}
+        with patch.object(engine.c, "call", return_value=row):
+            self.assertEqual([engine.c.shogun("review", "plan"), engine.c.values], [row, []])
+            engine.plan()
+        self.assertEqual([read(file) for file in self.folder.glob("call-*.json")], [row])
+        self.assertEqual(report(engine.s, self.folder)["reason"], ["Why [memory]?"])
         engine.wait("Conflict", "work")
         # A refused resume keeps the retry and the budget, with or without --retry.
         with patch("hakke.cli.repo", return_value=self.repo):

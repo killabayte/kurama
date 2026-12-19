@@ -6,7 +6,7 @@ from pathlib import Path
 from shlex import quote
 import sys
 
-from .clients import Clients, hide
+from .clients import Clients
 from .store import Stop, atomic, digest, encode, now, read, save, stages
 
 ROUTES = {"IMPLEMENTATION_DEFECT": "work", "PLAN_DEFECT": "replan", "RESEARCH_GAP": "research"}
@@ -121,7 +121,7 @@ class Engine:
         save(self.path, s, event)
 
     def wait(self, message, retry):
-        self.step("needs_input", "paused", reason=message, retry=retry)
+        self.step("needs_input", "paused", reason=self.c.hide(message), retry=retry)
 
     def retry(self):
         s = self.s
@@ -157,8 +157,7 @@ class Engine:
             s["calls"].append(dict(role=role, units=units, started=now(), status="reserved"))
             save(self.path, s, "reserved "+role)
             print(f"{s['id']}  {role}  {spent(s)}/{s['max_calls']}", file=sys.stderr, flush=True)
-            self.c.sent = None  # Set again by the packet that this call delivers, if any.
-            data = hide(fn(), self.c.sent)
+            data = fn()
             atomic(self.path/f"call-{s['pending']}.json", data)
             return data
         i = s["pending"]
