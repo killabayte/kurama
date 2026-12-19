@@ -230,8 +230,11 @@ class Pipeline(unittest.TestCase):
         self.assertIn("kagami", self.cli("rate", run, task='{"rating": 3}')["recorded"])  # the earlier check
 
     def test_research_only(self):
+        self.env["CLAUDE_EFFORT"]="low"  # the session that runs Kurama, not the researcher
         row=self.cli("research", "--turns", task=json.dumps(["Enable readiness", "Staging only."]))
         self.assertEqual(self.events(), ["shinobi"])
+        research=json.loads((Path(row["run_dir"])/"state.json").read_text())["research"]
+        self.assertEqual(json.loads((Path(research)/"run.json").read_text())["effort"], "xhigh")
         self.assertEqual(self.cli("resume", row["id"])["phase"], "awaiting_approval")
 
     def test_no_exa(self):

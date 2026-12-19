@@ -118,9 +118,9 @@ class Clients:
                         SHOGUN_REVIEWER=model["reviewer"], SHOGUN_REVIEWER_EFFORT=model["reviewer_effort"],
                         NITEN_SHOGUN=str(self.deps["shogun"]), SHINOBI_HOME=str(folder/"research"))
 
-    def call(self, key, *args, stdin=""):
+    def call(self, key, *args, stdin="", **env):
         return invoke([sys.executable, required(self.deps[key]), *map(str, args)],
-                      self.root, self.env, stdin, (0, 1, 2) if key == "kagami" else (0,))
+                      self.root, {**self.env, **env}, stdin, (0, 1, 2) if key == "kagami" else (0,))
 
     def memory(self, reader):
         """This reader's packet, read again from the operator's file. Kagami and the reviewers get none."""
@@ -213,7 +213,9 @@ and the reason in last_rejection.
         args = [arg for repo in self.s["repos"] for arg in ("--repo", repo)]
         if self.s["local"]:
             args.append("--offline")
-        run = self.call("shinobi", "init", "--json", *args, stdin=encode(pairs))["run"]
+        # Shinobi records CLAUDE_EFFORT at `init`, which runs here and not in the researcher's session.
+        run = self.call("shinobi", "init", "--json", *args, stdin=encode(pairs),
+                        CLAUDE_EFFORT=self.s["models"]["shinobi"]["effort"])["run"]
         for i, row in enumerate(data["local"], 1):
             result = self.call("shinobi", "read", run, row["repo"], row["path"], row["start"], row["end"])
             if result[f"L{i}"]["excerpt"].split() != row["excerpt"].split():

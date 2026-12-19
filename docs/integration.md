@@ -26,7 +26,7 @@ Exit 0 includes ordinary stops. Standalone verification exits 1 for a repair rou
 
 | Owner | Interface Hakke uses |
 | --- | --- |
-| [Shinobi](https://github.com/killabayte/shinobi/blob/main/docs/integration.md) | Published `clean` and online `require` preflights. Read `research-policy.md` whole. `init --json`, `read` with whitespace normalized for comparison, `seal`, then `handoff --shogun`. `feedback` for a rating. |
+| [Shinobi](https://github.com/killabayte/shinobi/blob/main/docs/integration.md) | Published `clean` and online `require` preflights. Read `research-policy.md` whole. `init --json` with `CLAUDE_EFFORT` set to the researcher's effort, `read` with whitespace normalized for comparison, `seal`, then `handoff --shogun`. `feedback` for a rating. |
 | [Shogun](https://github.com/killabayte/shogun) | Set planner and reviewer variables at handoff. Call `draft`, `review`, `status`, `stats --json`. Add `--memory FILE` to `draft` for the planner’s Omokage packet. Bind the review ID, digest and [handoff files](design.md). Put verifier observations only in Background. Append a rating to `feedback.md` in the run. |
 | [Niten](https://github.com/killabayte/niten) | `NITEN_SHOGUN`, `start` with repositories, stages and reviewer flags, `review --stage` with evidence on stdin, `status`, `stats --json`. Require complete and no changed sources for acceptance. |
 | [Kagami](https://github.com/killabayte/kagami/blob/main/docs/integration.md) | `verify.py RUN --niten PATH` with `KAGAMI_MODEL` and `KAGAMI_EFFORT`. Accept exits 0, 1, 2. Route the verdict. The Markdown card sits beside `report.json`. `skills/kagami/scripts/kagami.py feedback RUN` for a rating. |
