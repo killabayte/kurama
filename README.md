@@ -111,7 +111,7 @@ Memory is optional. Without `--memory`, Kurama needs no Omokage and works as bef
 [Omokage](https://github.com/killabayte/omokage) keeps reviewed project facts in an encrypted local store. In your own terminal, export one context packet per reader. Then name the files when you start a run.
 
 ```sh
-kurama run --memory ~/.local/state/omokage/demo01-shogun.json <<'TASK'
+kurama run --local --memory ~/.local/state/omokage/demo01-shogun.json <<'TASK'
 Add a staging readiness probe. Keep production unchanged.
 TASK
 ```
