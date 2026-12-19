@@ -27,7 +27,7 @@ Only after approval, use `approve ID KEY` with that plan’s exact `approval_key
 
 ## 3. Report or recover
 
-Use `list`, `status ID` and `budget ID` for inspection. Never guess a run ID. `verify ID` checks acceptance alone. `resume ID` can continue into repairs. Explain partial effects and get acknowledgement before `resume ID --retry`. Ask before adding units with `resume ID --extend N`. Never change a checkpoint yourself.
+Use `list`, `status ID` and `budget ID` for inspection. `retro ID --text` shows what each skill did in a run, with time and tokens. Show its output after `done`, and when the user asks where a run spent its time. Never guess a run ID. `verify ID` checks acceptance alone. `resume ID` can continue into repairs. Explain partial effects and get acknowledgement before `resume ID --retry`. Ask before adding units with `resume ID --extend N`. Never change a checkpoint yourself.
 
 Only `done` with `PASS` means acceptance at the recorded snapshot. Read the result and give a short summary with the evidence, remaining limits and next step.
 

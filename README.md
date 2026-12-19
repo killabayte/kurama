@@ -83,6 +83,8 @@ Approval records your decision and stops. Implementation includes final review. 
 
 Check before you commit. `verify ID` checks a complete result again and stops before repairs. A zero exit alone can mean Kurama is waiting for approval.
 
+`retro ID --text` shows what a run did: each visit to a skill in order, the time, the tokens and the cost that a client reported, the repairs and the Kagami checks. `retro ID` prints the same as JSON. It reads saved records and starts no model. An unknown number shows as `?`, not as zero.
+
 ## Settings
 
 | Stage | Requested profile in [models.json](models.json) |
@@ -148,6 +150,7 @@ Start `/tengu` yourself in the family folder. Tengu owns its profile and costs. 
 
 - `make test` runs isolated tests. `make test-family` also exercises all five trusted checkouts with simulated clients. It runs the memory test against a real Omokage clone when one is present and its `.venv` or `python3` has the `cryptography` package. Otherwise it skips that test. Set `FAMILY=/path` to use another folder. [CI](.github/workflows/ci.yml) pins the tested revisions and requires the memory test.
 - Run `/improve-kurama` in this checkout for the [improvement cycle](improve/README.md).
+- Run `/add-skill REQUEST` in this checkout before you add a capability to the family. It compares the request with [family.json](family.json), the index of the projects, and with the local checkouts. It returns an assessment and changes nothing.
 - Preview with `python3 -m http.server 8000 --directory site`. `make publish-site` publishes the committed guide to `gh-pages`.
 
 [MIT license](LICENSE) · Font licenses for [DM Sans](site/assets/fonts/dm-sans-LICENSE.txt) and [Instrument Serif](site/assets/fonts/instrument-serif-LICENSE.txt)

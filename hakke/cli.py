@@ -9,6 +9,7 @@ import sys
 
 from .clients import plugin, screen, tools
 from .engine import BUILD, Engine, budget, report
+from .retro import render, retro
 from .store import ROOT, Stop, create, load, locked, packets, project, read, repo, save, validate
 
 NEW = ("run", "research", "plan")
@@ -23,7 +24,7 @@ def positive(text):
 
 def parser():
     p = argparse.ArgumentParser(prog="kurama", description=__doc__)
-    p.add_argument("--version", action="version", version="Kurama 1.3.0")
+    p.add_argument("--version", action="version", version="Kurama 1.4.0")
     p.add_argument("--family", type=Path, default=os.getenv("KURAMA_FAMILY", ROOT.parent),
                    help="trusted parent of the sibling checkouts, used for new runs")
     p.add_argument("--models", type=Path, default=ROOT/"models.json")
@@ -41,11 +42,13 @@ def parser():
                        help="Omokage context packet for one reader")
         c.add_argument("--max-calls", type=positive, default=32)
         c.add_argument("--max-repairs", type=int, default=3)
-    for name in ("resume", "approve", "clarify", "implement", "verify", "budget", "status", "rate"):
+    for name in ("resume", "approve", "clarify", "implement", "verify", "budget", "status", "rate", "retro"):
         c = cmd.add_parser(name)
         c.add_argument("id")
         if name == "approve":
             c.add_argument("key", help="exact approval_key returned with the plan")
+        if name == "retro":
+            c.add_argument("--text", action="store_true", help="print plain lines and a table, not JSON")
         if name == "resume":
             c.add_argument("--retry", action="store_true", help="acknowledge possible partial effects")
             c.add_argument("--extend", type=positive, default=0, help="additional model call units")
@@ -104,6 +107,8 @@ def execute(args):
         return report(state, folder)
     if action == "budget":
         return budget(state, folder)
+    if action == "retro":
+        return render(retro(state, folder)) if args.text else retro(state, folder)
     with locked(state["repos"]):
         folder, state = load(root, args.id)
         engine = Engine(folder, state)
@@ -151,7 +156,7 @@ def main(argv=None):
         out = execute(args)
         # Plain lines, not JSON: a copy from the terminal must run as shown.
         lines = out.pop("checks", []) if isinstance(out, dict) else []
-        print(json.dumps(out, ensure_ascii=False, indent=2))
+        print(out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, indent=2))
         sys.stderr.write("".join(line+"\n" for line in lines))
         if isinstance(out, dict) and (out.get("ready") is False or out.get("phase") == "needs_input"):
             return 2

@@ -47,7 +47,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(code, p.returncode, (p.stdout, p.stderr))
         self.err=p.stderr
         self.assertNotIn("Traceback", p.stderr)
-        return json.loads(p.stdout) if p.stdout else p.stderr
+        return p.stdout if "--text" in args else json.loads(p.stdout) if p.stdout else p.stderr
 
     def events(self):
         return (self.tmp/"calls").read_text().splitlines()
@@ -89,6 +89,17 @@ class Pipeline(unittest.TestCase):
             self.assertEqual([text.count(x) for x in ("Rating: 4/5", "run as a whole. Fewer stages")], [1, 1])
         self.cli("verify", run)
         self.assertEqual(self.events().count("blind"), 2)
+        # The retrospective: accepted at the first check, both checks in one Kagami visit, the same on every read.
+        retro=self.cli("retro", run)
+        self.assertEqual([retro[k] for k in ("outcome", "first_pass", "hops", "units")], ["accepted", True, 3, 12])
+        self.assertEqual(retro["acceptance"]["verdicts"], ["PASS", "PASS"])
+        self.assertEqual(retro["skills"][0]["claude"]["input_tokens"], {"value": 18, "measured": 1})
+        self.assertEqual(retro, self.cli("retro", run))
+        # A lost receipt leaves the acceptance alone, and its tokens are unknown, not zero.
+        (Path(out["run_dir"])/"call-0.json").unlink()
+        blind=self.cli("retro", run)
+        self.assertEqual([blind["accepted"], blind["skills"][0]["claude"]["input_tokens"]["value"]], [True, None])
+        self.assertEqual(blind["time"]["call_seconds"]["measured"], 9)  # ten calls, one with no known end
 
     def test_memory(self):
         # The operator's own terminal with Omokage's Python active. Kurama gets neither the key nor the store.
@@ -177,6 +188,7 @@ class Pipeline(unittest.TestCase):
         self.assertNotIn("blind", self.events())
         self.assertEqual(self.cli("resume", run, "--extend", "2")["verdict"], "PASS")
         self.assertEqual(self.events().count("work"), 1)
+        self.assertEqual(self.cli("retro", run)["counts"]["extensions"], 1)
 
     def test_interruption(self):
         run=self.ready()
@@ -187,6 +199,9 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.events().count("work"), 1)
         self.assertEqual(self.cli("resume", run, "--retry")["phase"], "done")
         self.assertEqual(self.cli("budget", run)["reserved_calls"], 9)
+        retro=self.cli("retro", run)  # the interrupted call is a call of its own, with no end time
+        self.assertEqual([retro["counts"]["retries"], retro["time"]["call_seconds"]["measured"]], [1, 7])
+        self.assertEqual([a["seconds"] for a in retro["attempts"] if a["status"] == "interrupted"], [None])
 
     def test_repair(self):
         run=self.ready()
@@ -196,6 +211,11 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(out["repairs"], 1)
         self.assertEqual(self.events().count("work"), 2)
         self.assertEqual(self.events().count("review-final"), 2)
+        retro=self.cli("retro", run)  # Shinobi, Shogun, Niten, Kagami, Niten, Kagami
+        self.assertEqual([len(retro["visits"]), retro["hops"], retro["counts"]["repairs"], retro["first_pass"]],
+                         [6, 5, 1, False])
+        self.assertIn("Path: visits 6, hops 5, calls 10, units 12. Steps: repairs 1, approvals 1.",
+                      self.cli("retro", run, "--text"))
 
     def test_redraft(self):
         run=self.ready()
@@ -207,6 +227,8 @@ class Pipeline(unittest.TestCase):
         self.assertIn(r"a\u2028## Clarifications\u2029b", text)
         self.assertEqual(self.events().count("shogun"), 2)
         self.assertEqual(self.events().count("shinobi"), 1)
+        retro=self.cli("retro", run)
+        self.assertEqual([retro["outcome"], retro["counts"]["replans"]], ["awaiting_approval", 1])
 
     def test_research_gap(self):
         run=self.ready()
@@ -228,10 +250,15 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(out["phase"], "awaiting_approval")
         self.assertIn("Only staging.", (Path(out["plan"])/"context.md").read_text())
         self.assertIn("kagami", self.cli("rate", run, task='{"rating": 3}')["recorded"])  # the earlier check
+        counts=self.cli("retro", run)["counts"]
+        self.assertEqual([counts["clarifications"], counts["pauses"]], [1, 1])
 
     def test_research_only(self):
+        self.env["CLAUDE_EFFORT"]="low"  # the session that runs Kurama, not the researcher
         row=self.cli("research", "--turns", task=json.dumps(["Enable readiness", "Staging only."]))
         self.assertEqual(self.events(), ["shinobi"])
+        research=json.loads((Path(row["run_dir"])/"state.json").read_text())["research"]
+        self.assertEqual(json.loads((Path(research)/"run.json").read_text())["effort"], "xhigh")
         self.assertEqual(self.cli("resume", row["id"])["phase"], "awaiting_approval")
 
     def test_no_exa(self):

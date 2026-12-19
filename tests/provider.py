@@ -68,8 +68,8 @@ if "--json-schema" in args:
             sys.exit(4)
         data=dict(changes="Enabled readiness", checks="Read values", observations="Success",
                   blocked="Conflict with only-niten" if os.getenv("ECHO") else "")
-    print(json.dumps(dict(subtype="success", structured_output=data, usage={"input_tokens": 11},
-                          total_cost_usd=0.1)))
+    usage={"input_tokens": 11, "cache_creation_input_tokens": 2, "cache_read_input_tokens": 5, "output_tokens": 3}
+    print(json.dumps(dict(subtype="success", structured_output=data, usage=usage, total_cost_usd=0.1)))
 else:
     assert arg("--model") == "gpt-6.3-astra"
     assert not seen, "memory reached a reviewer or Kagami"
