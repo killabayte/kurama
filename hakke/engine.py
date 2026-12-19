@@ -1,7 +1,9 @@
 """A synchronous state machine. Only one owner can advance a run at a time."""
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
+from shlex import quote
 import sys
 
 from .clients import Clients
@@ -9,6 +11,8 @@ from .store import Stop, atomic, digest, encode, now, read, save, stages
 
 ROUTES = {"IMPLEMENTATION_DEFECT": "work", "PLAN_DEFECT": "replan", "RESEARCH_GAP": "research"}
 HUMAN = {"BLOCKED", "REQUIREMENT_CONFLICT"}
+BUILD = ("ready", "work", "code_review")
+RECENT = 900  # Seconds a passed Omokage check stays usable.
 
 
 def spent(state):
@@ -24,7 +28,24 @@ def binding(s):
     return digest({"review": review["id"], "reviewed_inputs": review["digest"],
                    "plan": s["plan"], "repos": s["repos"], "models": s["models"],
                    "turns": s["turns"], "stages": s["stages"],
-                   "files": {f:hashlib.sha256((plan/f).read_bytes()).hexdigest() for f in files}})
+                   "files": {f:hashlib.sha256((plan/f).read_bytes()).hexdigest() for f in files},
+                   **({"memory": s["memory"]} if s.get("memory") else {})})
+
+
+def nonce(s):
+    """Changes with every saved step. A check serves one command of one approved run."""
+    return digest([s["id"], s["approval"], len(s["events"])])[:16]
+
+
+def checks(s, folder):
+    """The operator's own Omokage check of each packet, for approved and unfinished work. No fact values."""
+    tool = quote(str(Path(s["family"])/"omokage/omokage.py"))
+    lines = []
+    for row in s["memory"] if s["approval"] and s["phase"] != "done" else []:
+        ask = encode({**{k:row[k] for k in ("reader", "versions", "sha256")}, "nonce": nonce(s)})
+        lines.append(f"printf %s {quote(ask)} | python3 {tool} {quote(row['scope'])} check --project"
+                     f" > {quote(str(folder/('current-'+row['reader']+'.json')))}")
+    return lines
 
 
 def next_action(s, folder):
@@ -42,14 +63,19 @@ def next_action(s, folder):
         return "This is a recorded result. Use verify for a fresh check of the same Niten snapshot."
     if spent(s)+(2 if phase == "verify" else 1) > s["max_calls"]:
         return f"Inspect budget {run} before using resume {run} --extend N."
-    return f"implement {run}" if phase == "ready" else f"resume {run}"
+    step = f"implement {run}" if phase == "ready" else f"resume {run}"
+    if s.get("memory") and s["approval"]:
+        return f"Run the check lines printed with this report in a private terminal. Then use {step}."
+    return step
 
 
 def report(s, folder):
     return {**{k:s.get(k) for k in ("id", "phase", "stage", "report", "plan", "verdict", "reason",
             "repairs", "max_repairs", "max_calls", "updated", "result", "approval", "pending")},
             "run_dir": str(folder), "reserved_calls": spent(s), "next": next_action(s, folder),
-            "approval_key": s.get("key") if s["phase"] == "awaiting_approval" else None}
+            "approval_key": s.get("key") if s["phase"] == "awaiting_approval" else None,
+            **({"memory": [{k:row[k] for k in ("reader", "scope", "versions", "sha256")} for row in s["memory"]],
+                "checks": checks(s, folder)} if s.get("memory") else {})}
 
 
 def budget(s, folder):
@@ -95,7 +121,7 @@ class Engine:
         save(self.path, s, event)
 
     def wait(self, message, retry):
-        self.step("needs_input", "paused", reason=message, retry=retry)
+        self.step("needs_input", "paused", reason=self.c.hide(message), retry=retry)
 
     def retry(self):
         s = self.s
@@ -158,6 +184,25 @@ class Engine:
         self.step("research", "scope changed", approval=None, key=None, findings=None,
                   plan=None, stage=None, result=None, verdict=None, report=None, repairs=0)
 
+    def fresh(self):
+        """Gate approved, unfinished work on the operator's Omokage checks. Hakke never runs Omokage."""
+        s = self.s
+        if not s.get("memory") or not s["approval"] or s["phase"] == "done":
+            return
+        for row in s["memory"]:
+            try:
+                got = read(self.path/f"current-{row['reader']}.json")
+                age = (datetime.fromisoformat(now())-datetime.fromisoformat(got["checked"])).total_seconds()
+                if ([got["current"], got["sha256"], got["nonce"]] != [True, row["sha256"], nonce(s)]
+                        or not 0 <= age <= RECENT):
+                    raise ValueError
+            except (OSError, ValueError, KeyError, TypeError):
+                raise Stop(f"Project memory needs a fresh check. Run the check lines that status {s['id']} "
+                           "prints in a private terminal, then repeat this command. "
+                           "If a check fails, review the facts in Omokage and start a new run.") from None
+        # This step moves the nonce on. The receipts cannot serve another command.
+        save(self.path, s, "memory checks current")
+
     def check(self, reviewed=False):
         s = self.s
         if s.get("key") != binding(s) or (not reviewed and s["approval"] != s["key"]):
@@ -213,7 +258,7 @@ class Engine:
     def plan(self):
         s = self.s
         action = "draft" if s["phase"] == "draft" else "review"
-        row = self.model("shogun."+action, lambda:self.c.call("shogun", action, s["plan"]))
+        row = self.model("shogun."+action, lambda:self.c.shogun(action, s["plan"]))
         phase = row["status"]
         if phase == "needs_input" or row.get("stuck"):
             return self.wait(row.get("requests") or row.get("findings") or "Clarify the plan", None)

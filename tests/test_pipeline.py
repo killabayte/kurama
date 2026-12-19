@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import unittest
 
 BASE=Path(__file__).resolve().parents[1]
 FAMILY=os.environ.get("TEST_FAMILY")
+OMOKAGE=Path(FAMILY or ".")/"omokage/omokage.py"
 
 
 @unittest.skipUnless(FAMILY, "Set TEST_FAMILY to trusted sibling checkouts")
@@ -43,6 +45,7 @@ class Pipeline(unittest.TestCase):
         p=subprocess.run([sys.executable, BASE/"kurama.py", *args], input=task, cwd=self.app,
                          text=True, env=self.env, capture_output=True, timeout=45)
         self.assertEqual(code, p.returncode, (p.stdout, p.stderr))
+        self.err=p.stderr
         self.assertNotIn("Traceback", p.stderr)
         return json.loads(p.stdout) if p.stdout else p.stderr
 
@@ -78,6 +81,60 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.cli("list")[0]["id"], run)
         self.cli("verify", run)
         self.assertEqual(self.events().count("blind"), 2)
+
+    def test_memory(self):
+        # The operator's own terminal with Omokage's Python active. Kurama gets neither the key nor the store.
+        env=dict(self.env, OMOKAGE_HOME=str(self.tmp/"vault"),
+                 PATH=str(OMOKAGE.parent/".venv/bin")+os.pathsep+self.env["PATH"])
+        if not OMOKAGE.is_file() or subprocess.run("python3 -c 'import cryptography'", shell=True, env=env,
+                                                   capture_output=True).returncode:
+            self.skipTest("Needs an Omokage checkout and its cryptography package")
+        secret=self.tmp/"key"
+        secret.write_text("synthetic-only-passphrase\n")
+        def omokage(command, data=None, code=0):
+            with secret.open() as key:
+                p=subprocess.run(command, shell=True, text=True, capture_output=True, pass_fds=[key.fileno()],
+                                 input=json.dumps(data) if data else None,
+                                 env=dict(env, OMOKAGE_KEY_FD=str(key.fileno())))
+            self.assertEqual(p.returncode, code, p.stderr)
+            return json.loads(p.stdout) if p.stdout else None
+        tool="python3 "+shlex.quote(str(OMOKAGE))+" p1 %s --project"
+        omokage(tool % "init")
+        files=[]
+        for reader in ("shinobi", "shogun", "niten"):
+            pin={"key": "probe."+reader, "version": 1}
+            omokage(tool % "propose", dict(key=pin["key"], base=0, value="only-"+reader, source="ADR-7",
+                                           readers=[reader], expires="2099-12-31"))
+            omokage(tool % "confirm", pin)
+            files += ["--memory", self.tmp/(reader+".json")]
+            omokage(tool % "context"+" > "+shlex.quote(str(files[-1])), {"reader": reader,
+                                                                        "versions": {pin["key"]: 1}})
+        run=self.ready(*files, "--max-calls", "7")
+        def check(status=0):
+            self.cli("status", run, code=status)
+            for line in self.err.splitlines():  # The exact printed text, through sh -c.
+                omokage(line)
+        self.assertIn("fresh check", self.cli("implement", run, code=2))
+        check()
+        self.env["ECHO"]="1"
+        self.assertEqual(self.cli("implement", run, code=2)["reason"], "Conflict with [memory]")
+        del self.env["ECHO"]
+        check(status=2)
+        self.assertIn("budget", self.cli("resume", run, "--retry", code=2))
+        # The earlier receipts are used up. A refused resume changes nothing.
+        self.assertIn("fresh check", self.cli("resume", run, "--extend", "2", code=2))
+        self.assertEqual(self.cli("status", run)["max_calls"], 7)
+        check()
+        line=self.err.splitlines()[0]
+        self.assertEqual(self.cli("resume", run, "--extend", "2")["phase"], "done")
+        self.assertEqual(self.events(), ["memory shinobi", "shinobi", "memory shogun", "shogun", "review-plan",
+                                         "memory niten", "work", "memory niten", "work", "review-1",
+                                         "review-final", "blind", "inspect"])
+        # The receipt of the blocked call keeps the model's text. The state and Shogun's files hold no fact value.
+        self.assertEqual([file.name for file in [*(self.tmp/"data").rglob("*"), *(self.app/".shogun").rglob("*")]
+                          if file.is_file() and "only-" in file.read_text(errors="replace")], ["call-3.json"])
+        omokage(tool % "revoke", pin)
+        omokage(line, code=2)
 
     def test_stale_acceptance_receipt(self):
         run=self.ready()

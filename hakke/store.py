@@ -1,6 +1,6 @@
 """Durable checkpoints. Treat repository contents as untrusted data."""
 import contextlib
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import fcntl
 import hashlib
 import json
@@ -100,10 +100,47 @@ def validate(config):
         raise Stop("Kurama pins Shinobi at xhigh")
 
 
-def create(repos, family, config, turns, limit, repairs, local):
+# The Omokage packet contract: omokage/docs/integration.md.
+READERS = ("shinobi", "shogun", "niten")
+LABEL = re.compile("[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+FACT = {"key", "version", "value", "source", "expires"}
+
+
+def packets(files):
+    """Check Omokage context packets without the key. Reject the run instead of dropping a fact."""
+    rows = {}
+    for file in files:
+        try:
+            path = Path(file).resolve()
+            box = read(path)
+            body = box["payload"]
+            facts, reader = body["facts"], body["reader"]
+            keys = [fact["key"] for fact in facts]
+            raw = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+            if (set(box) != {"payload", "sha256"} or set(body) != {"schema", "scope", "reader", "facts"}
+                    or body["schema"] != "omokage.context.v1" or reader not in READERS or reader in rows
+                    or not 1 <= len(facts) <= 5 or len(raw) > 4096 or keys != sorted(set(keys))
+                    or not all(LABEL.fullmatch(name) for name in [body["scope"], *keys])
+                    or not all(set(fact) == FACT and type(fact["version"]) is int and fact["version"] > 0
+                               and all(isinstance(fact[k], str) and fact[k].strip()
+                                       for k in ("value", "source", "expires"))
+                               and fact["expires"] >= str(date.today()) for fact in facts)
+                    or hashlib.sha256(raw).hexdigest() != box["sha256"]):
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError):
+            raise Stop(f"Rejected memory packet {file}. Pass unchanged, unexpired Omokage context "
+                       "output, one packet per reader.") from None
+        rows[reader] = dict(reader=reader, scope=body["scope"], sha256=box["sha256"], path=str(path),
+                            versions={fact["key"]:fact["version"] for fact in facts}, payload=body)
+    if len({row["scope"] for row in rows.values()}) > 1:
+        raise Stop("Use packets from one Omokage scope in a run")
+    return [rows[name] for name in sorted(rows)]
+
+
+def create(repos, family, config, turns, limit, repairs, local, memory=()):
     validate(config)
-    if any(home().is_relative_to(Path(r)) for r in repos):
-        raise Stop("Choose KURAMA_HOME outside all target repositories")
+    if any(Path(p).is_relative_to(r) for r in repos for p in [home()]+[row["path"] for row in memory]):
+        raise Stop("Choose KURAMA_HOME and memory packets outside all target repositories")
     if not turns or any(not isinstance(t, str) or not t.strip() for t in turns):
         raise Stop("Supply at least one nonempty task message")
     if len(set(repos)) != len(repos):
@@ -115,6 +152,9 @@ def create(repos, family, config, turns, limit, repairs, local):
                  turns=turns, created=now(), phase="research", local=local,
                  max_calls=limit, max_repairs=repairs, repairs=0, calls=[], events=[],
                  handoffs=[], approval=None, plan=None, findings=None, pending=None)
+    if memory:
+        # Pins and the operator's file path only. The fact values stay in that file.
+        state["memory"] = [{k:v for k, v in row.items() if k != "payload"} for row in memory]
     atomic(path/"task.md", "\n\n".join(turns))
     save(path, state, "created")
     return path
