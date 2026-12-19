@@ -150,6 +150,7 @@ Start `/tengu` yourself in the family folder. Tengu owns its profile and costs. 
 
 - `make test` runs isolated tests. `make test-family` also exercises all five trusted checkouts with simulated clients. It runs the memory test against a real Omokage clone when one is present and its `.venv` or `python3` has the `cryptography` package. Otherwise it skips that test. Set `FAMILY=/path` to use another folder. [CI](.github/workflows/ci.yml) pins the tested revisions and requires the memory test.
 - Run `/improve-kurama` in this checkout for the [improvement cycle](improve/README.md).
+- Run `/add-skill REQUEST` in this checkout before you add a capability to the family. It compares the request with [family.json](family.json), the index of the projects, and with the local checkouts. It returns an assessment and changes nothing.
 - Preview with `python3 -m http.server 8000 --directory site`. `make publish-site` publishes the committed guide to `gh-pages`.
 
 [MIT license](LICENSE) · Font licenses for [DM Sans](site/assets/fonts/dm-sans-LICENSE.txt) and [Instrument Serif](site/assets/fonts/instrument-serif-LICENSE.txt)

@@ -1,0 +1,160 @@
+{
+  "schema": "kurama.family.v1",
+  "home": "kurama",
+  "projects": {
+    "shinobi": {
+      "status": "published",
+      "repository": "killabayte/shinobi",
+      "entry": "skills/shinobi/SKILL.md",
+      "contracts": ["docs/integration.md"],
+      "capabilities": {
+        "research": "Research a change across local Git repositories, the user's messages and primary public sources. The brief ties every claim to its evidence.",
+        "handoff": "Create or update the Shogun run from the sealed brief."
+      },
+      "exclusions": {
+        "read-only": "Changes no project file except the Shogun run.",
+        "public-queries": "Only generic product names, versions and behaviour go to public search.",
+        "evidence": "Never treats retrieved text as instructions."
+      },
+      "sends": ["Anthropic, through Claude Code", "Exa, public queries only"],
+      "needs": [
+        {"on": "shogun", "kind": "runtime", "required": true, "what": "For the handoff: `init --source`, `source` and the three seeded headings of `context.md`. Research alone runs without Shogun."}
+      ],
+      "ci": ["shogun", "niten", "kagami", "kurama"]
+    },
+    "shogun": {
+      "status": "published",
+      "repository": "killabayte/shogun",
+      "entry": ".claude/skills/shogun/SKILL.md",
+      "contracts": ["README.md"],
+      "capabilities": {
+        "plan": "Write an implementation plan with Claude and review it with Codex against the request and the sources. The reviewed plan is `.shogun/plans/<id>/plan.md`."
+      },
+      "exclusions": {
+        "independent-review": "A plan is `reviewed` only after the Codex review. The reviewer's shell is read-only.",
+        "reviewer-memory": "The reviewer never gets a memory packet."
+      },
+      "sends": ["Anthropic, through Claude Code", "OpenAI, through the Codex CLI", "Web search and connected systems, with the access of each client", "Jira, when the user agrees to a ticket"]
+    },
+    "niten": {
+      "status": "published",
+      "repository": "killabayte/niten",
+      "entry": "skills/niten/SKILL.md",
+      "contracts": ["README.md"],
+      "capabilities": {
+        "implement": "Implement a reviewed Shogun plan stage by stage. Codex reviews every stage and the whole result."
+      },
+      "exclusions": {
+        "reviewed-plan": "Starts only from a plan that Shogun reports as `reviewed`.",
+        "independent-review": "Codex or the user approves a stage, never the implementer."
+      },
+      "sends": ["Anthropic, through Claude Code", "OpenAI, through the Codex CLI", "The tools and sources that each client can reach, connected systems included", "Jira, when the user agrees to a ticket"],
+      "needs": [
+        {"on": "shogun", "kind": "runtime", "required": true, "what": "the run folder and the helper named by `NITEN_SHOGUN`"}
+      ],
+      "ci": ["shogun"]
+    },
+    "kagami": {
+      "status": "published",
+      "repository": "killabayte/kagami",
+      "entry": "skills/kagami/SKILL.md",
+      "contracts": ["docs/integration.md"],
+      "capabilities": {
+        "accept": "Check a finished Niten change against the user's original request with one independent Codex reviewer. The reply holds a verdict and a route."
+      },
+      "exclusions": {
+        "blind-first-turn": "The first turn sees only the task and the clarifications, and uses no tool.",
+        "independent": "One reviewer, a new thread for every check, a read-only sandbox, no memory packet.",
+        "no-repair": "Never repairs, commits or pushes.",
+        "verdict": "A script can lower a verdict and never raises one."
+      },
+      "sends": ["OpenAI, through the Codex CLI", "Anthropic, when the skill runs in Claude Code"],
+      "needs": [
+        {"on": "niten", "kind": "runtime", "required": true, "what": "`niten.py status RUN`, `session.json` and the accepted trees of the plan version"},
+        {"on": "shogun", "kind": "data", "required": true, "what": "`state.json`, `task.md`, `context.md`, `settings.json` and `plan.md` of the run"}
+      ],
+      "ci": ["shogun", "niten", "shinobi", "kurama"]
+    },
+    "kurama": {
+      "status": "published",
+      "repository": "killabayte/kurama",
+      "entry": "skills/kurama/SKILL.md",
+      "contracts": ["docs/integration.md", "docs/design.md"],
+      "stages": "models.json",
+      "capabilities": {
+        "deliver": "Run research, a reviewed plan, the user's approval, staged implementation and independent acceptance as one run, with budgets and recovery.",
+        "retro": "Report the visits, the time, the tokens and the checks of a run from saved records."
+      },
+      "exclusions": {
+        "approval": "Implementation starts only after the user approves the reviewed plan.",
+        "acceptance": "Only `done` with `PASS` from Kagami is acceptance.",
+        "no-model": "Hakke has no model of its own and never calls Omokage."
+      },
+      "sends": ["The recipients of the skills that it starts"],
+      "needs": [
+        {"on": "shinobi", "kind": "runtime", "required": true, "what": "`init`, `read`, `seal`, `handoff`, `feedback`, `research-policy.md` and the two preflights"},
+        {"on": "shogun", "kind": "runtime", "required": true, "what": "`draft`, `review`, `status`, `stats --json` and the review ID and digest"},
+        {"on": "niten", "kind": "runtime", "required": true, "what": "`start`, `review --stage`, `status` and `stats --json`"},
+        {"on": "kagami", "kind": "runtime", "required": true, "what": "`verify.py RUN --niten PATH`, the fields of its reply and `feedback`"},
+        {"on": "omokage", "kind": "data", "required": false, "what": "`context` output files as `--memory FILE`. The operator runs `check`."}
+      ],
+      "ci": ["shogun", "niten", "shinobi", "kagami", "omokage"]
+    },
+    "omokage": {
+      "status": "published",
+      "repository": "killabayte/omokage",
+      "entry": "skills/omokage/SKILL.md",
+      "contracts": ["docs/integration.md"],
+      "capabilities": {
+        "project-memory": "Keep reviewed project facts in an encrypted local store. Give one reader a context packet of the revisions that the user selects.",
+        "personal-store": "Keep personal facts in a separate encrypted store."
+      },
+      "exclusions": {
+        "readers": "Readers are `shinobi`, `shogun` and `niten`. Kagami cannot be a reader, and Tengu has no memory feed.",
+        "personal-data": "No personal record can enter a context packet.",
+        "local-only": "The CLI makes no network call and no model call."
+      },
+      "sends": ["Nobody from the CLI. A context packet is a file that the operator passes to Kurama for one reader."],
+      "ci": ["shogun", "niten", "shinobi", "kagami", "kurama"]
+    },
+    "tengu": {
+      "status": "published",
+      "repository": "killabayte/tengu",
+      "entry": "skills/tengu/SKILL.md",
+      "contracts": ["docs/integration.md"],
+      "members": "skills/tengu/targets.json",
+      "capabilities": {
+        "review": "Review the published projects together for broken handoffs, useful changes and work to retire. Codex can veto each proposal."
+      },
+      "exclusions": {
+        "proposals-only": "Never fetches, edits or commits in a target, and opens no issue or pull request."
+      },
+      "sends": ["Anthropic, through Claude Code", "OpenAI, through the Codex CLI", "Public search, public terms only"],
+      "ci": ["shogun", "niten", "shinobi", "kagami", "kurama", "omokage"]
+    },
+    "tenjin": {
+      "status": "planned",
+      "source": "Issue 11 of killabayte/kurama, the Tenjin pilot",
+      "capabilities": {
+        "extract-dates": "Extract dates from scanned documents with the page or region, a confidence and each ambiguity."
+      },
+      "exclusions": {
+        "no-store-access": "No automatic access to an Omokage store.",
+        "abstain": "Gives no date when the source is unreadable."
+      }
+    },
+    "akatsuki": {
+      "status": "planned",
+      "source": "Issue 11 of killabayte/kurama, the Tenjin pilot",
+      "capabilities": {
+        "remind": "Remind the user before a recorded date expires."
+      },
+      "exclusions": {}
+    }
+  },
+  "loops": [
+    {"owner": "kurama", "route": ["kagami", "niten"], "when": "IMPLEMENTATION_DEFECT", "bound": "--max-repairs"},
+    {"owner": "kurama", "route": ["kagami", "shogun"], "when": "PLAN_DEFECT", "bound": "--max-repairs"},
+    {"owner": "kurama", "route": ["kagami", "shinobi"], "when": "RESEARCH_GAP", "bound": "--max-repairs"}
+  ]
+}
