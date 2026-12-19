@@ -79,7 +79,7 @@ Approval records your decision and stops. Implementation includes final review. 
 | `awaiting_approval` | Review the plan. Use `approve ID KEY` or send a correction on stdin to `clarify ID`. |
 | `ready` | Start the approved work with `implement ID`. |
 | `needs_input` or an interruption | Read `status ID` and inspect partial changes before retrying. |
-| `done` with `PASS` | Read the Markdown card at `result`. Acceptance covers the recorded snapshot. |
+| `done` with `PASS` | Read the Markdown card at `result`. Acceptance covers the recorded snapshot. Then send `{"rating": N, "change": "..."}`, with N from 1 to 5, on stdin to `rate ID`. |
 
 Check before you commit. `verify ID` checks a complete result again and stops before repairs. A zero exit alone can mean Kurama is waiting for approval.
 

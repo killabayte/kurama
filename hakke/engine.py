@@ -6,7 +6,7 @@ from pathlib import Path
 from shlex import quote
 import sys
 
-from .clients import Clients
+from .clients import Clients, screen
 from .store import Stop, atomic, digest, encode, now, read, save, stages
 
 ROUTES = {"IMPLEMENTATION_DEFECT": "work", "PLAN_DEFECT": "replan", "RESEARCH_GAP": "research"}
@@ -183,6 +183,33 @@ class Engine:
         atomic(self.path/"task.md", "\n\n".join(self.s["turns"]))
         self.step("research", "scope changed", approval=None, key=None, findings=None,
                   plan=None, stage=None, result=None, verdict=None, report=None, repairs=0)
+
+    def rate(self, raw):
+        """One rating of the whole run, recorded where each member's improvement cycle reads its ratings."""
+        s = self.s
+        data = json.loads(raw)
+        if not isinstance(data, dict) or not s.get("report"):
+            raise Stop('Send {"rating": 1-5, "change": "..."} on stdin for a run with a sealed brief')
+        if data.get("change"):  # as the user wrote it: the label below would hide a secret that fills a line
+            screen(s["family"], [data["change"]], "suggested change")
+        change = " ".join(f"Kurama run as a whole. {data.get('change') or ''}".split())[:500]
+        note = encode({"rating": data.get("rating"), "change": change})
+        # Shinobi goes first: it checks the rating before anything is written.
+        self.c.call("shinobi", "feedback", s["research"], stdin=note)
+        told = ["shinobi"]
+        if s["plan"]:
+            path = Path(s["plan"])/"feedback.md"
+            old = path.read_text(encoding="utf-8") if path.exists() else "# Feedback\n"
+            atomic(path, f"{old}\n## {now()}\n\nRating: {data['rating']}/5\nOutcome: {s['phase']}, last verdict "
+                         f"{s.get('verdict')}, {s['repairs']} repairs\nChange that would raise it: {change}\n")
+            told.append("shogun")
+        # Kagami: the newest plan of this run with a check. A newer plan can follow it, and `clarify` forgets it.
+        for plan in reversed(s["handoffs"]):
+            if any(Path(plan).glob("kagami/*/report.json")):
+                self.c.call("kagami_feedback", "feedback", plan, stdin=note)
+                told.append("kagami")
+                break
+        return {"id": s["id"], "rating": data["rating"], "recorded": told}
 
     def fresh(self):
         """Gate approved, unfinished work on the operator's Omokage checks. Hakke never runs Omokage."""
