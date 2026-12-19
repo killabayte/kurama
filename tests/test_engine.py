@@ -112,9 +112,14 @@ class Protocol(unittest.TestCase):
         self.assertEqual(len(keys), 3)
         with self.assertRaisesRegex(Stop, "outside"):
             create([self.repo], ROOT.parent, self.cfg, ["Example"], 8, 2, False, [dict(path=self.repo+"/packet")])
-        with patch.object(engine.c, "memory", return_value=load(good)[0]), \
-                patch.object(engine.c, "call", return_value={"requests": ["Why Use /ready?"]}):
-            self.assertEqual(engine.c.shogun("draft", "plan")["requests"], ["Why [memory]?"])
+        # One pass over the whole answer before the receipt, at any depth. Turn renderings stay.
+        reply = {"author_message": "Use /ready", "gaps": [{"question": "Use /ready?"}], "english": ["Use /ready"]}
+        with patch.object(engine.c, "call", return_value=reply):
+            engine.model("shogun.draft", lambda:engine.c.shogun("draft", "plan"))
+            with patch.object(engine.c, "memory", side_effect=Stop):
+                engine.c.shogun("review", "plan")  # A review loads no packet.
+        self.assertEqual(read(self.folder/f"call-{engine.s['pending']}.json"),
+                         {"gaps": [{"question": "[memory]?"}], "english": ["Use /ready"]})
         engine.wait("Conflict", "work")
         # A refused resume keeps the retry and the budget, with or without --retry.
         with patch("hakke.cli.repo", return_value=self.repo):

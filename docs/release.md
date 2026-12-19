@@ -2,7 +2,7 @@
 
 - Optional project memory from [Omokage](https://github.com/killabayte/omokage) 1.0.0. `run`, `plan` and `research` take `--memory FILE` once per reader. Kurama checks each packet’s fields and digest without the key and rejects the run on a bad or expired packet. Use packets from one Omokage scope. Keep the files outside the target repositories.
 - Each packet goes only to the Shinobi researcher, the Shogun planner or the Niten lead. Reviewers and Kagami get none. The approval key covers every packet. This needs a Shogun with `draft --memory`.
-- The run keeps pins and file paths, never fact values. Kurama reads a file again before each delivery. Leave the files in place until the run ends.
+- The run keeps pins and file paths, never fact values. Kurama reads a file again before each delivery. Leave the files in place until the run ends. In the answers of the three readers Kurama replaces each exact fact value with `[memory]` before it stores them.
 - `implement`, `resume` and an unfinished `verify` stop before approved work until you run the Omokage check lines that Kurama prints after approval. Each saves a receipt that Kurama accepts once, for this run step and for 15 minutes. Kurama never runs Omokage and never sees the passphrase. See [design](design.md#memory).
 - `doctor` reports whether an Omokage clone is present. It stays optional. Runs without `--memory` behave as in 1.1.0, and their approval keys do not change.
 

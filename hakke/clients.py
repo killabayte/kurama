@@ -102,11 +102,14 @@ def screen(family, turns, label="user message"):
         guard.clean(turn, label)
 
 
-def hide(texts, packet):
-    """Replace exact fact values in stop texts from the model that read the packet, before Hakke stores them."""
-    for fact in packet["payload"]["facts"] if packet else []:
-        texts = [text.replace(fact["value"], "[memory]") for text in texts]
-    return texts
+def hide(data, packet):
+    """Replace exact fact values in every string a packet reader returned. Seal needs turns and citations as is."""
+    for key, item in data.items() if isinstance(data, dict) else enumerate(data) if isinstance(data, list) else ():
+        if key not in ("english", "local", "external"):
+            data[key] = hide(item, packet)
+    for fact in packet["payload"]["facts"] if packet and isinstance(data, str) else []:
+        data = data.replace(fact["value"], "[memory]")
+    return data
 
 
 class Clients:
@@ -132,20 +135,17 @@ class Clients:
         """This reader's packet, read again from the operator's file. Kagami and the reviewers get none."""
         for row in self.s.get("memory") or []:
             if row["reader"] == reader:
-                packet, = packets([row["path"]])
-                if packet["sha256"] != row["sha256"]:
+                self.sent, = packets([row["path"]])
+                if self.sent["sha256"] != row["sha256"]:
                     raise Stop(f"Memory packet {row['path']} changed. Restore it or start a new run.")
-                return packet
+                return self.sent
         return None
 
     def shogun(self, action, plan):
-        """Draft or review. Shogun gives the packet file to its planner only: no run file, no reviewed input."""
-        packet = self.memory("shogun")
-        extra = ["--memory", packet["path"]] if packet and action == "draft" else []
-        row = self.call("shogun", action, plan, *extra)
-        if packet:
-            row["requests"] = hide(row["requests"], packet)
-        return row
+        """Only a draft takes the packet file. A memory run drops the planner's message: Hakke never reads it."""
+        packet = self.memory("shogun") if action == "draft" else None
+        row = self.call("shogun", action, plan, *(["--memory", packet["path"]] if packet else []))
+        return {k:v for k, v in row.items() if k != "author_message" or not self.s.get("memory")}
 
     def exa(self):
         if not self.s["local"]:
@@ -184,7 +184,6 @@ class Clients:
         data = response.get("structured_output")
         if not isinstance(data, dict) or not isinstance(data.get("blocked"), str):
             raise Stop("Missing structured Claude response")
-        data["blocked"], = hide([data["blocked"]], row)
         return {"data": data, "usage": response.get("usage") or {}, "usd": response.get("total_cost_usd")}
 
     def research(self):
