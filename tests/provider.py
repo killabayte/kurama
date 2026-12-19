@@ -11,6 +11,7 @@ if args == ["plugin", "list", "--json"]:
     print(json.dumps([] if os.getenv("NO_EXA") else [{"id": "exa@claude-plugins-official", "enabled": True}]))
     sys.exit()
 prompt=sys.stdin.read()
+seen=[name for name in ("shinobi", "shogun", "niten") if "only-"+name in prompt]
 def arg(name):
     return args[args.index(name)+1]
 
@@ -24,7 +25,6 @@ if "--json-schema" in args:
     spec=json.loads(arg("--json-schema"))["properties"]
     assert arg("--model") == "claude-opus-5-5"
     role="shinobi" if "english" in spec else "shogun" if "plan" in spec else "niten"
-    seen=[name for name in ("shinobi", "shogun", "niten") if "only-"+name in prompt]
     assert seen in ([], [role]), "memory reached another reader"
     if seen:
         event("memory "+role)
@@ -66,11 +66,13 @@ if "--json-schema" in args:
             (fixture/"app/values.yaml").write_text(line)
         if os.getenv("BREAK_WORK"):
             sys.exit(4)
-        data=dict(changes="Enabled readiness", checks="Read values", observations="Success", blocked="")
+        data=dict(changes="Enabled readiness", checks="Read values", observations="Success",
+                  blocked="Conflict with only-niten" if os.getenv("ECHO") else "")
     print(json.dumps(dict(subtype="success", structured_output=data, usage={"input_tokens": 11},
                           total_cost_usd=0.1)))
 else:
     assert arg("--model") == "gpt-6.3-astra"
+    assert not seen, "memory reached a reviewer or Kagami"
     fields=json.loads(Path(arg("--output-schema")).read_text())["properties"]
     if "feedback" in fields:
         assert 'model_reasoning_effort="xhigh"' in args

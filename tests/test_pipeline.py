@@ -109,18 +109,30 @@ class Pipeline(unittest.TestCase):
             files += ["--memory", self.tmp/(reader+".json")]
             omokage(tool % "context"+" > "+shlex.quote(str(files[-1])), {"reader": reader,
                                                                         "versions": {pin["key"]: 1}})
-        run=self.ready(*files)
+        run=self.ready(*files, "--max-calls", "7")
+        def check(status=0, rows=slice(None), code=0):
+            for row in self.cli("status", run, code=status)["memory"][rows]:
+                omokage(row["check"].replace("python3", PYTHON, 1), code=code)
         self.assertIn("fresh check", self.cli("implement", run, code=2))
-        status=self.cli("status", run)
-        checks=[row["check"].replace("python3", PYTHON, 1) for row in status["memory"]]
-        for check in checks:
-            self.assertEqual(omokage(check), {"current": True})
-        self.assertEqual(self.cli("implement", run)["phase"], "done")
+        check()
+        self.env["ECHO"]="1"
+        self.assertEqual(self.cli("implement", run, code=2)["reason"], "Conflict with [memory]")
+        del self.env["ECHO"]
+        check(status=2)
+        self.assertIn("budget", self.cli("resume", run, "--retry", code=2))
+        # The earlier receipts are used up. A refused resume changes nothing.
+        self.assertIn("fresh check", self.cli("resume", run, "--extend", "2", code=2))
+        self.assertEqual(self.cli("status", run)["max_calls"], 7)
+        check()
+        self.assertEqual(self.cli("resume", run, "--extend", "2")["phase"], "done")
         self.assertEqual(self.events(), ["memory shinobi", "shinobi", "memory shogun", "shogun", "review-plan",
-                                         "memory niten", "work", "review-1", "review-final", "blind", "inspect"])
+                                         "memory niten", "work", "memory niten", "work", "review-1",
+                                         "review-final", "blind", "inspect"])
+        for file in [*(self.tmp/"data").rglob("*"), *(self.app/".shogun").rglob("*")]:
+            if file.is_file():
+                self.assertNotIn("only-", file.read_text(errors="replace"), file)
         omokage(tool % "revoke", pin)
-        self.assertIsNone(omokage(checks[0]))
-        self.assertEqual((Path(status["run_dir"])/"current-niten.json").read_text(), "")
+        check(rows=slice(1), code=2)
 
     def test_stale_acceptance_receipt(self):
         run=self.ready()

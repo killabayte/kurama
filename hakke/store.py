@@ -100,25 +100,39 @@ def validate(config):
         raise Stop("Kurama pins Shinobi at xhigh")
 
 
+# The Omokage packet contract: omokage/docs/integration.md.
+READERS = ("shinobi", "shogun", "niten")
+LABEL = re.compile("[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+FACT = {"key", "version", "value", "source", "expires"}
+
+
 def packets(files):
     """Check Omokage context packets without the key. Reject the run instead of dropping a fact."""
     rows = {}
     for file in files:
         try:
-            box = read(Path(file))
+            path = Path(file).resolve()
+            box = read(path)
             body = box["payload"]
-            keys = [fact["key"] for fact in body["facts"]]
-            row = dict(reader=body["reader"], scope=body["scope"], sha256=box["sha256"], payload=body,
-                       versions={fact["key"]:fact["version"] for fact in body["facts"]})
+            facts, reader = body["facts"], body["reader"]
+            keys = [fact["key"] for fact in facts]
             raw = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
-            if (body["schema"] != "omokage.context.v1" or row["reader"] not in ("shinobi", "shogun", "niten")
-                    or row["reader"] in rows or keys != sorted(row["versions"])
-                    or hashlib.sha256(raw).hexdigest() != row["sha256"]):
+            if (set(box) != {"payload", "sha256"} or set(body) != {"schema", "scope", "reader", "facts"}
+                    or body["schema"] != "omokage.context.v1" or reader not in READERS or reader in rows
+                    or not 1 <= len(facts) <= 5 or len(raw) > 4096 or keys != sorted(set(keys))
+                    or not all(LABEL.fullmatch(name) for name in [body["scope"], *keys])
+                    or not all(set(fact) == FACT and type(fact["version"]) is int and fact["version"] > 0
+                               and all(isinstance(fact[k], str) and fact[k].strip()
+                                       for k in ("value", "source", "expires")) for fact in facts)
+                    or hashlib.sha256(raw).hexdigest() != box["sha256"]):
                 raise ValueError
         except (OSError, ValueError, KeyError, TypeError):
             raise Stop(f"Rejected memory packet {file}. Pass unchanged Omokage context output, "
                        "one packet per reader.") from None
-        rows[row["reader"]] = row
+        rows[reader] = dict(reader=reader, scope=body["scope"], sha256=box["sha256"], path=str(path),
+                            versions={fact["key"]:fact["version"] for fact in facts}, payload=body)
+    if len({row["scope"] for row in rows.values()}) > 1:
+        raise Stop("Use packets from one Omokage scope in a run")
     return [rows[name] for name in sorted(rows)]
 
 
@@ -136,11 +150,10 @@ def create(repos, family, config, turns, limit, repairs, local, memory=()):
     state = dict(schema=1, id=run_id, repos=repos, family=str(family), models=config,
                  turns=turns, created=now(), phase="research", local=local,
                  max_calls=limit, max_repairs=repairs, repairs=0, calls=[], events=[],
-                 handoffs=[], approval=None, plan=None, findings=None, pending=None,
-                 memory=list(memory))
-    for row in memory:
-        # The operator sends this request to Omokage. Kurama never holds the key.
-        atomic(path/f"check-{row['reader']}.json", {k:row[k] for k in ("reader", "versions", "sha256")})
+                 handoffs=[], approval=None, plan=None, findings=None, pending=None)
+    if memory:
+        # Pins and the operator's file path only. The fact values stay in that file.
+        state["memory"] = [{k:v for k, v in row.items() if k != "payload"} for row in memory]
     atomic(path/"task.md", "\n\n".join(turns))
     save(path, state, "created")
     return path

@@ -9,7 +9,7 @@ import sys
 
 from .clients import plugin, screen, tools
 from .engine import BUILD, Engine, budget, report
-from .store import ROOT, Stop, create, encode, load, locked, packets, project, read, repo, save, validate
+from .store import ROOT, Stop, create, load, locked, packets, project, read, repo, save, validate
 
 NEW = ("run", "research", "plan")
 
@@ -90,7 +90,9 @@ def execute(args):
             raise Stop("Use a nonnegative repair limit")
         screen(family, turns)
         memory = packets(args.memory)
-        screen(family, [encode(row["payload"]) for row in memory], "memory packet")
+        if memory:
+            screen(family, [fact[k] for row in memory for fact in row["payload"]["facts"]
+                            for k in ("value", "source")], "memory packet")
         targets = [root]+[str(repo(p)) for p in args.repo]
         folder = create(targets, family, read(args.models), turns, args.max_calls, args.max_repairs,
                         local, memory)
@@ -112,6 +114,8 @@ def execute(args):
         if action == "verify":
             if state["phase"] not in ("verify", "done"):
                 raise Stop("Verification requires a completed Niten execution")
+            # An unfinished run still needs its memory checks. A recorded result does not.
+            engine.fresh()
             if state["phase"] == "done":
                 engine.check()
                 engine.step("verify", "new acceptance check", result=None, verdict=None)
@@ -123,6 +127,9 @@ def execute(args):
             text = sys.stdin.read()
             screen(state["family"], [text])
             engine.clarify(text)
+        if action in ("implement", "resume"):
+            # Before any retry or budget change. A refused command changes nothing.
+            engine.fresh(getattr(args, "retry", False))
         if action == "resume":
             if args.retry:
                 engine.retry()

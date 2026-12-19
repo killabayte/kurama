@@ -5,12 +5,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 
-from hakke.engine import Engine, binding, spent
-from hakke.store import ROOT, Stop, create, load, locked, packets, read, stages, validate
+from hakke.cli import main
+from hakke.engine import Engine, binding, nonce, spent
+from hakke.store import ROOT, Stop, create, load, locked, now, packets, read, save, stages, validate
 
 
 class Protocol(unittest.TestCase):
@@ -91,33 +91,42 @@ class Protocol(unittest.TestCase):
                 file.write_text(json.dumps(row))
             return packets(files)
         good = packet()
-        self.assertEqual([row["reader"] for row in load(good, packet(reader="niten"))], ["niten", "shogun"])
         for bad in ([packet("0"*64)], [packet(reader="kagami")], [packet(schema="other")], [good, good],
-                    [packet(facts=[fact, fact])], [good["payload"]]):
+                    [packet(facts=[fact, fact])], [good["payload"]], [packet(facts=[])], [packet(note="x")],
+                    [packet(facts=[dict(fact, version=True)])], [packet(facts=[dict(fact, value="")])],
+                    [packet(scope=["p1"])], [good, packet(reader="niten", scope="p2")]):
             with self.subTest(bad=bad), self.assertRaises(Stop):
                 load(*bad)
-        plan = self.base/"plan"
-        (plan/"sources/shinobi").mkdir(parents=True)
-        for name in ("plan.md", "context.md", "task.md", "settings.json", "sources/shinobi/report.md",
-                     "sources/shinobi/evidence.json"):
-            (plan/name).write_text("reviewed")
-        (plan/"state.json").write_text('{"review": {"id": "r1", "digest": "d1"}}')
+        self.assertEqual([row["reader"] for row in load(good, packet(reader="niten"))], ["niten", "shogun"])
         engine = self.engine()
-        engine.s.update(plan=str(plan), stages=["Build"], phase="ready")
-        keys = {binding(engine.s)}
-        for row in (good, packet(facts=[dict(fact, version=2)])):
-            engine.s["memory"] = load(row)
-            keys.add(binding(engine.s))
+        engine.s.update(plan=str(self.base), stages=["Build"], approval="key", phase="needs_input", retry="work")
+        with patch("hakke.engine.read", return_value={"review": {"id": "r1", "digest": "d1"}}), \
+                patch.object(Path, "read_bytes", return_value=b"reviewed"):
+            keys = {binding(engine.s)}
+            for row in (good, packet(facts=[dict(fact, version=2)]), good):
+                engine.s["memory"] = [{k:v for k, v in load(row)[0].items() if k != "payload"}]
+                keys.add(binding(engine.s))
         self.assertEqual(len(keys), 3)
-        engine.s.update(key=binding(engine.s), approval=binding(engine.s))
+        engine.wait("Conflict with Use /ready", "work")
+        self.assertEqual(engine.s["reason"], "Conflict with [memory]")
+        # A refused resume keeps the retry and the budget.
+        with patch("hakke.cli.repo", return_value=self.repo):
+            self.assertEqual(main(["resume", self.folder.name, "--retry", "--extend", "2"]), 2)
+        engine = self.engine()
+        self.assertEqual([engine.s[k] for k in ("phase", "retry", "max_calls")], ["needs_input", "work", 8])
         receipt = self.folder/"current-shogun.json"
-        for text, age in (("", 0), ('{"current": true}', 3600)):
-            receipt.write_text(text)
-            os.utime(receipt, (time.time()-age,)*2)
-            with self.assertRaisesRegex(Stop, "fresh check"):
-                engine.drive()
-        receipt.write_text('{"current": true}')
-        self.assertTrue(engine.current())
+        passed = dict(current=True, sha256=good["sha256"], nonce=nonce(engine.s), checked=now())
+        for stale in (dict(passed, nonce="other"), dict(passed, sha256="0"*64), {"current": True},
+                      dict(passed, checked="2026-01-01T00:00:00+00:00"),
+                      dict(passed, checked="2999-01-01T00:00:00+00:00")):
+            receipt.write_text(json.dumps(stale))
+            with self.subTest(stale=stale), self.assertRaisesRegex(Stop, "fresh check"):
+                engine.fresh(retry=True)
+        receipt.write_text(json.dumps(passed))
+        engine.fresh()
+        engine.fresh(retry=True)
+        with self.assertRaisesRegex(Stop, "fresh check"):
+            engine.fresh(retry=True)
 
     def test_previous_state_and_settings(self):
         from hakke.store import home

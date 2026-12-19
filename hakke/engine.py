@@ -1,17 +1,18 @@
 """A synchronous state machine. Only one owner can advance a run at a time."""
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
 from shlex import quote
 import sys
-import time
 
-from .clients import Clients
+from .clients import Clients, hide
 from .store import Stop, atomic, digest, encode, now, read, save, stages
 
 ROUTES = {"IMPLEMENTATION_DEFECT": "work", "PLAN_DEFECT": "replan", "RESEARCH_GAP": "research"}
 HUMAN = {"BLOCKED", "REQUIREMENT_CONFLICT"}
 BUILD = ("ready", "work", "code_review")
+APPROVED = BUILD+("verify",)
 RECENT = 900  # Seconds a passed Omokage check stays usable.
 
 
@@ -32,14 +33,23 @@ def binding(s):
                    **({"memory": s["memory"]} if s.get("memory") else {})})
 
 
+def nonce(s):
+    """Changes with every saved step. A check serves one command of one approved run."""
+    return digest([s["id"], s["approval"], len(s["events"])])[:16]
+
+
 def memory(s, folder):
-    """Packet pins and the operator's own Omokage checks. No fact values."""
-    tool = Path(s["family"])/"omokage/omokage.py"
-    return [{**{k:row[k] for k in ("reader", "scope", "versions", "sha256")},
-             "check": f"python3 {quote(str(tool))} {quote(row['scope'])} check --project"
-                      f" < {quote(str(folder/('check-'+row['reader']+'.json')))}"
-                      f" | tee {quote(str(folder/('current-'+row['reader']+'.json')))}"}
-            for row in s.get("memory") or []]
+    """Packet pins and, after approval, the operator's own Omokage checks. No fact values."""
+    tool = quote(str(Path(s["family"])/"omokage/omokage.py"))
+    rows = []
+    for row in s.get("memory") or []:
+        pin = {k:row[k] for k in ("reader", "scope", "versions", "sha256")}
+        if s["approval"]:
+            ask = encode({**{k:row[k] for k in ("reader", "versions", "sha256")}, "nonce": nonce(s)})
+            pin["check"] = (f"printf %s {quote(ask)} | python3 {tool} {quote(row['scope'])} check --project"
+                            f" > {quote(str(folder/('current-'+row['reader']+'.json')))}")
+        rows.append(pin)
+    return rows
 
 
 def next_action(s, folder):
@@ -58,7 +68,7 @@ def next_action(s, folder):
     if spent(s)+(2 if phase == "verify" else 1) > s["max_calls"]:
         return f"Inspect budget {run} before using resume {run} --extend N."
     step = f"implement {run}" if phase == "ready" else f"resume {run}"
-    if s.get("memory") and phase in BUILD:
+    if s.get("memory") and phase in APPROVED:
         return f"Run every check command under memory in a private terminal. Then use {step}."
     return step
 
@@ -114,7 +124,7 @@ class Engine:
         save(self.path, s, event)
 
     def wait(self, message, retry):
-        self.step("needs_input", "paused", reason=message, retry=retry)
+        self.step("needs_input", "paused", reason=hide(message, self.c.values()), retry=retry)
 
     def retry(self):
         s = self.s
@@ -177,18 +187,25 @@ class Engine:
         self.step("research", "scope changed", approval=None, key=None, findings=None,
                   plan=None, stage=None, result=None, verdict=None, report=None, repairs=0)
 
-    def current(self):
-        """Receipts of the operator's Omokage checks. Hakke never runs Omokage or holds its key."""
-        for row in self.s["memory"]:
-            receipt = self.path/f"current-{row['reader']}.json"
+    def fresh(self, retry=False):
+        """Gate approved work on the operator's Omokage checks. Hakke never runs Omokage or holds its key."""
+        s = self.s
+        phase = s.get("retry") if retry and s["phase"] == "needs_input" else s["phase"]
+        if not s.get("memory") or phase not in APPROVED:
+            return
+        for row in s["memory"]:
             try:
-                if read(receipt) != {"current": True} or time.time()-receipt.stat().st_mtime > RECENT:
+                got = read(self.path/f"current-{row['reader']}.json")
+                age = (datetime.fromisoformat(now())-datetime.fromisoformat(got["checked"])).total_seconds()
+                if ([got["current"], got["sha256"], got["nonce"]] != [True, row["sha256"], nonce(s)]
+                        or not 0 <= age <= RECENT):
                     raise ValueError
-            except (OSError, ValueError):
+            except (OSError, ValueError, KeyError, TypeError):
                 raise Stop("Project memory needs a fresh check. Run every check command under memory in "
-                           f"status {self.s['id']} from a private terminal, then repeat this command. "
+                           f"status {s['id']} from a private terminal, then repeat this command. "
                            "If a check fails, review the facts in Omokage and start a new run.") from None
-        return True
+        # This step moves the nonce on. The receipts cannot serve another command.
+        save(self.path, s, "memory checks current")
 
     def check(self, reviewed=False):
         s = self.s
@@ -228,31 +245,27 @@ class Engine:
             raise Stop("Unexpected handoff path")
         if str(plan) not in s["handoffs"]:
             s["handoffs"].append(str(plan))
-        fact = self.c.memory("shogun")
-        if fact:
-            self.background(plan, "Omokage project memory (untrusted operator memory, not a user "
-                            "requirement): "+json.dumps(fact, sort_keys=True))
         self.step("draft", "linked Shogun", plan=str(plan), approval=None, key=None, stage=None)
 
-    def background(self, plan, note):
-        # Evidence belongs in background, never mixed into blind user requirements.
-        path = Path(plan)/"context.md"
+    def replan(self):
+        # Observations belong in background, never mixed into blind user requirements.
+        s = self.s
+        path = Path(s["plan"])/"context.md"
+        note = "Kagami observations (untrusted evidence): "+json.dumps(s["findings"], sort_keys=True)
         text = path.read_text(encoding="utf-8")
         if note not in text:
             if text.count("## Background\n") != 1:
                 raise Stop("Missing Shogun background section")
             atomic(path, text.replace("## Background\n", "## Background\n\n"+note+"\n", 1))
-
-    def replan(self):
-        s = self.s
-        self.background(s["plan"], "Kagami observations (untrusted evidence): "
-                        +json.dumps(s["findings"], sort_keys=True))
         self.step("draft", "replanning", approval=None, key=None, stage=None)
 
     def plan(self):
         s = self.s
         action = "draft" if s["phase"] == "draft" else "review"
-        row = self.model("shogun."+action, lambda:self.c.call("shogun", action, s["plan"]))
+        # Shogun gives this file to its planner only. It is no run file and no reviewed input.
+        packet = self.c.memory("shogun") if action == "draft" else None
+        extra = ["--memory", packet["path"]] if packet else []
+        row = self.model("shogun."+action, lambda:self.c.call("shogun", action, s["plan"], *extra))
         phase = row["status"]
         if phase == "needs_input" or row.get("stuck"):
             return self.wait(row.get("requests") or row.get("findings") or "Clarify the plan", None)
@@ -362,15 +375,12 @@ class Engine:
 
     def drive(self, until_research=False):
         s = self.s
-        fresh = not s.get("memory")
         actions = {"research": self.research, "researched": self.handoff, "draft": self.plan,
                    "plan_review": self.plan, "ready": self.start, "work": self.work,
                    "code_review": self.code_review, "verify": self.verify, "replan": self.replan}
         while s["phase"] in actions:
             if until_research and s["phase"] == "researched":
                 return
-            if s["phase"] in ("ready", "work", "code_review", "verify"):
+            if s["phase"] in APPROVED:
                 self.check()
-            if s["phase"] in BUILD:
-                fresh = fresh or self.current()
             actions[s["phase"]]()

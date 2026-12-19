@@ -116,12 +116,13 @@ Add a staging readiness probe. Keep production unchanged.
 TASK
 ```
 
-- **Checked without the key.** A packet must be unchanged `context` output for `shinobi`, `shogun` or `niten`. Kurama compares its SHA-256 digest. Use at most one packet per reader. A bad packet rejects the run.
-- **One reader each.** Shinobi and the Niten lead get their own packet in the request. Shogun’s packet goes into `## Background` of the plan context as untrusted operator memory, apart from your requirements. Kagami gets no packet and writes its criteria without it.
+- **Checked without the key.** A packet must be unchanged `context` output for `shinobi`, `shogun` or `niten`. Kurama checks its fields, limits and SHA-256 digest. Use at most one packet per reader, all from one Omokage scope. Shinobi’s credential screen reads every fact value and source. A bad packet rejects the run.
+- **One reader each.** Shinobi and the Niten lead get their own packet in the request. The Shogun planner gets its packet as a planner-only input. Shogun’s reviewer, Niten’s reviewers and Kagami get no packet. Shinobi and Shogun read theirs during research and planning, before you approve the plan.
+- **Not copied.** The run keeps the reader, scope, versions, digest and file path. It keeps no fact value. Kurama reads each file again before it sends it and stops if the file changed. Leave the files in place until the run ends. Before Kurama stores or shows a stop reason, it replaces every exact fact value with `[memory]`.
 - **Bound to approval.** The approval key covers every packet. `status ID` lists reader, scope, versions and digest under `memory`.
-- **Checked before building.** `implement` and `resume` stop before approved work until every packet has a fresh check. Run each `check` command under `memory` in `status ID`, in a private terminal with Omokage’s Python environment. Each command asks for your passphrase, prints `{"current":true}` and saves that receipt in the run folder. Then repeat the Kurama command. A receipt counts for 15 minutes. If a check fails, review the facts in Omokage and start a new run with new packets.
+- **Checked before building.** `implement`, `resume` and an unfinished `verify` stop before approved work until every packet has a fresh check. After approval, `status ID` shows one `check` command per packet. Run each one in a private terminal with Omokage’s Python environment. It asks for your passphrase and saves Omokage’s answer in the run folder. It prints nothing when the check passes. Then repeat the Kurama command. Kurama accepts an answer once, for this run step and for 15 minutes. If a check fails, review the facts in Omokage and start a new run with new packets.
 
-Kurama never runs Omokage, never opens the store and never asks for the passphrase. [Design](docs/design.md#memory) explains why. The run state and the plan context hold the packets in plain text. Anything that reads the plan folder can read Shogun’s packet.
+Kurama never runs Omokage, never opens the store and never asks for the passphrase. [Design](docs/design.md#memory) explains why. A fact can still reach later steps, because a model can repeat it in the brief, the plan or its evidence. A plan should cite the original source, not the memory.
 
 ## Data and safety
 
