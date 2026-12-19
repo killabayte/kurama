@@ -14,6 +14,7 @@ PATHS = {
     "shogun": "shogun/.claude/skills/shogun/shogun.py",
     "niten": "niten/skills/niten/scripts/niten.py",
     "kagami": "kagami/verify.py",
+    "kagami_feedback": "kagami/skills/kagami/scripts/kagami.py",
     "screen": "shinobi/skills/shinobi/scripts/sources.py",
     "policy": "shinobi/skills/shinobi/research-policy.md",
 }

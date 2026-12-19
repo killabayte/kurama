@@ -1,3 +1,8 @@
+# Kurama 1.3.0 · 2026-12-19
+
+- `rate ID` records one rating of the whole run. Send `{"rating": N, "change": "..."}`, with N from 1 to 5, on stdin. Kurama screens the text as a user message and writes the rating where the improvement cycles of the skills read ratings: with Shinobi’s `feedback`, in `feedback.md` of the current Shogun run if the run has a plan, and with Kagami’s `feedback` for the newest plan of the run that Kagami checked. The skill asks for the rating after `done` and when you give up a run that has a report.
+- `rate` starts no model and leaves the run state as it is. Runs and approval keys of 1.2.0 work unchanged.
+
 # Kurama 1.2.0 · 2026-12-19
 
 - Optional project memory from [Omokage](https://github.com/killabayte/omokage) 1.0.0. `run`, `plan` and `research` take `--memory FILE` once per reader. Kurama checks each packet’s fields and digest without the key and rejects the run on a bad or expired packet. Use packets from one Omokage scope. Keep the files outside the target repositories.

@@ -23,7 +23,7 @@ def positive(text):
 
 def parser():
     p = argparse.ArgumentParser(prog="kurama", description=__doc__)
-    p.add_argument("--version", action="version", version="Kurama 1.2.0")
+    p.add_argument("--version", action="version", version="Kurama 1.3.0")
     p.add_argument("--family", type=Path, default=os.getenv("KURAMA_FAMILY", ROOT.parent),
                    help="trusted parent of the sibling checkouts, used for new runs")
     p.add_argument("--models", type=Path, default=ROOT/"models.json")
@@ -41,7 +41,7 @@ def parser():
                        help="Omokage context packet for one reader")
         c.add_argument("--max-calls", type=positive, default=32)
         c.add_argument("--max-repairs", type=int, default=3)
-    for name in ("resume", "approve", "clarify", "implement", "verify", "budget", "status"):
+    for name in ("resume", "approve", "clarify", "implement", "verify", "budget", "status", "rate"):
         c = cmd.add_parser(name)
         c.add_argument("id")
         if name == "approve":
@@ -108,6 +108,8 @@ def execute(args):
         folder, state = load(root, args.id)
         engine = Engine(folder, state)
         engine.c.values += [fact["value"] for row in memory for fact in row["payload"]["facts"]]
+        if action == "rate":
+            return engine.rate(sys.stdin.read())
         if action == "approve":
             engine.approve(args.key)
             return report(state, folder)

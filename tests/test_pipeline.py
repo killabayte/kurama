@@ -71,14 +71,22 @@ class Pipeline(unittest.TestCase):
         out=self.cli("implement", run)
         self.assertEqual(out["phase"], "done")
         self.assertTrue(Path(out["result"]).is_file())
-        verdict=json.loads((Path(out["run_dir"])/"state.json").read_text())["findings"]
-        self.assertRegex(verdict["result_sha256"], r"^[0-9a-f]{64}$")
+        state=json.loads((Path(out["run_dir"])/"state.json").read_text())
+        self.assertRegex(state["findings"]["result_sha256"], r"^[0-9a-f]{64}$")
         self.assertEqual(self.events(), ["shinobi", "shogun", "review-plan", "work", "review-1",
                                         "work", "review-2", "review-final", "blind", "inspect"])
         self.assertEqual(self.cli("budget", run)["reserved_calls"], 10)
         self.assertEqual(self.cli("resume", run)["phase"], "done")
         self.assertEqual(len(self.events()), 10)
         self.assertEqual(self.cli("list")[0]["id"], run)
+        # One rating reaches the three skills that ask for one, and a later check still passes.
+        for refused in ('{"rating": 6}', '{"rating": 4, "change": "password=exampleDummy"}'):
+            self.cli("rate", run, task=refused, code=2)
+        rated=self.cli("rate", run, task='{"rating": 4, "change": "Fewer stages"}')
+        self.assertEqual(rated["recorded"], ["shinobi", "shogun", "kagami"])
+        for folder in (state["research"], state["plan"], state["plan"]+"/kagami"):
+            text=(Path(folder)/"feedback.md").read_text()
+            self.assertEqual([text.count(x) for x in ("Rating: 4/5", "run as a whole. Fewer stages")], [1, 1])
         self.cli("verify", run)
         self.assertEqual(self.events().count("blind"), 2)
 
@@ -207,6 +215,9 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(out["phase"], "awaiting_approval")
         self.assertEqual(self.events().count("shinobi"), 2)
         self.assertEqual(self.events().count("work"), 1)
+        # A run given up here rates the check of the earlier plan. The new plan has no check.
+        self.assertEqual(self.cli("rate", run, task='{"rating": 2}')["recorded"], ["shinobi", "shogun", "kagami"])
+        self.assertFalse((Path(out["plan"])/"kagami/feedback.md").exists())
 
     def test_conflict(self):
         run=self.ready()
@@ -216,6 +227,7 @@ class Pipeline(unittest.TestCase):
         out=self.cli("clarify", run, task="Only staging.")
         self.assertEqual(out["phase"], "awaiting_approval")
         self.assertIn("Only staging.", (Path(out["plan"])/"context.md").read_text())
+        self.assertIn("kagami", self.cli("rate", run, task='{"rating": 3}')["recorded"])  # the earlier check
 
     def test_research_only(self):
         row=self.cli("research", "--turns", task=json.dumps(["Enable readiness", "Staging only."]))

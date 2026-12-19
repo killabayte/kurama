@@ -30,3 +30,5 @@ Only after approval, use `approve ID KEY` with that plan’s exact `approval_key
 Use `list`, `status ID` and `budget ID` for inspection. Never guess a run ID. `verify ID` checks acceptance alone. `resume ID` can continue into repairs. Explain partial effects and get acknowledgement before `resume ID --retry`. Ask before adding units with `resume ID --extend N`. Never change a checkpoint yourself.
 
 Only `done` with `PASS` means acceptance at the recorded snapshot. Read the result and give a short summary with the evidence, remaining limits and next step.
+
+After `done`, or when the user gives up a run that has a `report`, ask for a rating from 1 to 5 and the one change that would raise it by a point. Send `{"rating": N, "change": "..."}` in English on stdin to `rate ID`.
