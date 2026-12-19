@@ -51,5 +51,16 @@ jobs:
           ref: d493b188c8e357f09c563071aa4d5a276dc7cd18
           path: kagami
           persist-credentials: false
-      - run: make test-family
+      - uses: actions/checkout@v4
+        with:
+          repository: killabayte/omokage
+          ref: a1aa3199c3409a370035d7b1b871e6b589d27a88
+          path: omokage
+          persist-credentials: false
+      - run: python -m pip install -r omokage/requirements.txt
+      - name: Run the family suite and require the memory test
         working-directory: kurama
+        run: |
+          set -o pipefail
+          make test-family 2>&1 | tee family.log
+          grep -Eq '^test_memory \(.*\) \.\.\. ok$' family.log

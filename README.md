@@ -10,7 +10,7 @@ Give Kurama a DevOps task in Claude Code or the terminal. It gathers evidence, p
 
 ## Quick start
 
-Use macOS or Linux, Git, Python 3.9+ and signed-in Claude Code and Codex clients. Keep the six trusted clones together, outside the projects you change. From an empty folder run
+Use macOS or Linux, Git, Python 3.9+ and signed-in Claude Code and Codex clients. Keep the trusted clones together, outside the projects you change. Delivery needs five: Shinobi, Shogun, Niten, Kagami and Kurama. Tengu, the periodic review, is optional. So is [Omokage](#project-memory), which you clone only for project memory. From an empty folder run
 
 ```sh
 for project in shinobi shogun niten kagami tengu kurama; do
@@ -146,7 +146,7 @@ Start `/tengu` yourself in the family folder. Tengu owns its profile and costs. 
 
 ## Development
 
-- `make test` runs isolated tests. `make test-family` also exercises all five trusted checkouts with simulated clients. It runs the memory test against a real Omokage clone when one is present and its `.venv` or `python3` has the `cryptography` package. Otherwise it skips that test. Set `FAMILY=/path` to use another folder. [CI](.github/workflows/ci.yml) pins the tested revisions.
+- `make test` runs isolated tests. `make test-family` also exercises all five trusted checkouts with simulated clients. It runs the memory test against a real Omokage clone when one is present and its `.venv` or `python3` has the `cryptography` package. Otherwise it skips that test. Set `FAMILY=/path` to use another folder. [CI](.github/workflows/ci.yml) pins the tested revisions and requires the memory test.
 - Run `/improve-kurama` in this checkout for the [improvement cycle](improve/README.md).
 - Preview with `python3 -m http.server 8000 --directory site`. `make publish-site` publishes the committed guide to `gh-pages`.
 
