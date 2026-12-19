@@ -1,3 +1,4 @@
+from datetime import date
 import hashlib
 import json
 import os
@@ -79,7 +80,7 @@ class Protocol(unittest.TestCase):
             create([str(self.base)], ROOT.parent, self.cfg, ["example"], 9, 2, False)
 
     def test_memory_packets_bind_approval(self):
-        fact = dict(key="stage.probe", version=1, value="Use /ready", source="ADR-7", expires="2099-12-31")
+        fact = dict(key="stage.probe", version=1, value="Use /ready", source="ADR-7", expires=str(date.today()))
         def packet(digest=None, **changes):
             body = dict(schema="omokage.context.v1", scope="p1", reader="shogun", facts=[fact])
             body.update(changes)
@@ -94,9 +95,11 @@ class Protocol(unittest.TestCase):
         for bad in ([packet("0"*64)], [packet(reader="kagami")], [packet(schema="other")], [good, good],
                     [packet(facts=[fact, fact])], [good["payload"]], [packet(facts=[])], [packet(note="x")],
                     [packet(facts=[dict(fact, version=True)])], [packet(facts=[dict(fact, value="")])],
-                    [packet(scope=["p1"])], [good, packet(reader="niten", scope="p2")]):
+                    [packet(scope=["p1"])], [good, packet(reader="niten", scope="p2")],
+                    [packet(facts=[dict(fact, expires="2026-01-01")])]):
             with self.subTest(bad=bad), self.assertRaises(Stop):
                 load(*bad)
+        # The fact expires today. The date is inclusive.
         self.assertEqual([row["reader"] for row in load(good, packet(reader="niten"))], ["niten", "shogun"])
         engine = self.engine()
         engine.s.update(plan=str(self.base), stages=["Build"], approval="key", phase="needs_input", retry="work")
@@ -107,11 +110,16 @@ class Protocol(unittest.TestCase):
                 engine.s["memory"] = [{k:v for k, v in load(row)[0].items() if k != "payload"}]
                 keys.add(binding(engine.s))
         self.assertEqual(len(keys), 3)
-        engine.wait("Conflict with Use /ready", "work")
-        self.assertEqual(engine.s["reason"], "Conflict with [memory]")
-        # A refused resume keeps the retry and the budget.
+        with self.assertRaisesRegex(Stop, "outside"):
+            create([self.repo], ROOT.parent, self.cfg, ["Example"], 8, 2, False, [dict(path=self.repo+"/packet")])
+        with patch.object(engine.c, "memory", return_value=load(good)[0]), \
+                patch.object(engine.c, "call", return_value={"requests": ["Why Use /ready?"]}):
+            self.assertEqual(engine.c.shogun("draft", "plan")["requests"], ["Why [memory]?"])
+        engine.wait("Conflict", "work")
+        # A refused resume keeps the retry and the budget, with or without --retry.
         with patch("hakke.cli.repo", return_value=self.repo):
-            self.assertEqual(main(["resume", self.folder.name, "--retry", "--extend", "2"]), 2)
+            for flags in (["--retry"], []):
+                self.assertEqual(main(["resume", self.folder.name, *flags, "--extend", "2"]), 2)
         engine = self.engine()
         self.assertEqual([engine.s[k] for k in ("phase", "retry", "max_calls")], ["needs_input", "work", 8])
         receipt = self.folder/"current-shogun.json"
@@ -121,12 +129,11 @@ class Protocol(unittest.TestCase):
                       dict(passed, checked="2999-01-01T00:00:00+00:00")):
             receipt.write_text(json.dumps(stale))
             with self.subTest(stale=stale), self.assertRaisesRegex(Stop, "fresh check"):
-                engine.fresh(retry=True)
+                engine.fresh()
         receipt.write_text(json.dumps(passed))
         engine.fresh()
-        engine.fresh(retry=True)
         with self.assertRaisesRegex(Stop, "fresh check"):
-            engine.fresh(retry=True)
+            engine.fresh()
 
     def test_previous_state_and_settings(self):
         from hakke.store import home

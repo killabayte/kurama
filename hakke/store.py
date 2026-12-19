@@ -1,6 +1,6 @@
 """Durable checkpoints. Treat repository contents as untrusted data."""
 import contextlib
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import fcntl
 import hashlib
 import json
@@ -123,12 +123,13 @@ def packets(files):
                     or not all(LABEL.fullmatch(name) for name in [body["scope"], *keys])
                     or not all(set(fact) == FACT and type(fact["version"]) is int and fact["version"] > 0
                                and all(isinstance(fact[k], str) and fact[k].strip()
-                                       for k in ("value", "source", "expires")) for fact in facts)
+                                       for k in ("value", "source", "expires"))
+                               and fact["expires"] >= str(date.today()) for fact in facts)
                     or hashlib.sha256(raw).hexdigest() != box["sha256"]):
                 raise ValueError
         except (OSError, ValueError, KeyError, TypeError):
-            raise Stop(f"Rejected memory packet {file}. Pass unchanged Omokage context output, "
-                       "one packet per reader.") from None
+            raise Stop(f"Rejected memory packet {file}. Pass unchanged, unexpired Omokage context "
+                       "output, one packet per reader.") from None
         rows[reader] = dict(reader=reader, scope=body["scope"], sha256=box["sha256"], path=str(path),
                             versions={fact["key"]:fact["version"] for fact in facts}, payload=body)
     if len({row["scope"] for row in rows.values()}) > 1:
@@ -138,8 +139,8 @@ def packets(files):
 
 def create(repos, family, config, turns, limit, repairs, local, memory=()):
     validate(config)
-    if any(home().is_relative_to(Path(r)) for r in repos):
-        raise Stop("Choose KURAMA_HOME outside all target repositories")
+    if any(Path(p).is_relative_to(r) for r in repos for p in [home()]+[row["path"] for row in memory]):
+        raise Stop("Choose KURAMA_HOME and memory packets outside all target repositories")
     if not turns or any(not isinstance(t, str) or not t.strip() for t in turns):
         raise Stop("Supply at least one nonempty task message")
     if len(set(repos)) != len(repos):

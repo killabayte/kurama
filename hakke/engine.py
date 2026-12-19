@@ -6,13 +6,12 @@ from pathlib import Path
 from shlex import quote
 import sys
 
-from .clients import Clients, hide
+from .clients import Clients
 from .store import Stop, atomic, digest, encode, now, read, save, stages
 
 ROUTES = {"IMPLEMENTATION_DEFECT": "work", "PLAN_DEFECT": "replan", "RESEARCH_GAP": "research"}
 HUMAN = {"BLOCKED", "REQUIREMENT_CONFLICT"}
 BUILD = ("ready", "work", "code_review")
-APPROVED = BUILD+("verify",)
 RECENT = 900  # Seconds a passed Omokage check stays usable.
 
 
@@ -38,18 +37,15 @@ def nonce(s):
     return digest([s["id"], s["approval"], len(s["events"])])[:16]
 
 
-def memory(s, folder):
-    """Packet pins and, after approval, the operator's own Omokage checks. No fact values."""
+def checks(s, folder):
+    """The operator's own Omokage check of each packet, for approved and unfinished work. No fact values."""
     tool = quote(str(Path(s["family"])/"omokage/omokage.py"))
-    rows = []
-    for row in s.get("memory") or []:
-        pin = {k:row[k] for k in ("reader", "scope", "versions", "sha256")}
-        if s["approval"]:
-            ask = encode({**{k:row[k] for k in ("reader", "versions", "sha256")}, "nonce": nonce(s)})
-            pin["check"] = (f"printf %s {quote(ask)} | python3 {tool} {quote(row['scope'])} check --project"
-                            f" > {quote(str(folder/('current-'+row['reader']+'.json')))}")
-        rows.append(pin)
-    return rows
+    lines = []
+    for row in s["memory"] if s["approval"] and s["phase"] != "done" else []:
+        ask = encode({**{k:row[k] for k in ("reader", "versions", "sha256")}, "nonce": nonce(s)})
+        lines.append(f"printf %s {quote(ask)} | python3 {tool} {quote(row['scope'])} check --project"
+                     f" > {quote(str(folder/('current-'+row['reader']+'.json')))}")
+    return lines
 
 
 def next_action(s, folder):
@@ -68,8 +64,8 @@ def next_action(s, folder):
     if spent(s)+(2 if phase == "verify" else 1) > s["max_calls"]:
         return f"Inspect budget {run} before using resume {run} --extend N."
     step = f"implement {run}" if phase == "ready" else f"resume {run}"
-    if s.get("memory") and phase in APPROVED:
-        return f"Run every check command under memory in a private terminal. Then use {step}."
+    if s.get("memory") and s["approval"]:
+        return f"Run the check lines printed with this report in a private terminal. Then use {step}."
     return step
 
 
@@ -78,7 +74,8 @@ def report(s, folder):
             "repairs", "max_repairs", "max_calls", "updated", "result", "approval", "pending")},
             "run_dir": str(folder), "reserved_calls": spent(s), "next": next_action(s, folder),
             "approval_key": s.get("key") if s["phase"] == "awaiting_approval" else None,
-            **({"memory": memory(s, folder)} if s.get("memory") else {})}
+            **({"memory": [{k:row[k] for k in ("reader", "scope", "versions", "sha256")} for row in s["memory"]],
+                "checks": checks(s, folder)} if s.get("memory") else {})}
 
 
 def budget(s, folder):
@@ -124,7 +121,7 @@ class Engine:
         save(self.path, s, event)
 
     def wait(self, message, retry):
-        self.step("needs_input", "paused", reason=hide(message, self.c.values()), retry=retry)
+        self.step("needs_input", "paused", reason=message, retry=retry)
 
     def retry(self):
         s = self.s
@@ -187,11 +184,10 @@ class Engine:
         self.step("research", "scope changed", approval=None, key=None, findings=None,
                   plan=None, stage=None, result=None, verdict=None, report=None, repairs=0)
 
-    def fresh(self, retry=False):
-        """Gate approved work on the operator's Omokage checks. Hakke never runs Omokage or holds its key."""
+    def fresh(self):
+        """Gate approved, unfinished work on the operator's Omokage checks. Hakke never runs Omokage."""
         s = self.s
-        phase = s.get("retry") if retry and s["phase"] == "needs_input" else s["phase"]
-        if not s.get("memory") or phase not in APPROVED:
+        if not s.get("memory") or not s["approval"] or s["phase"] == "done":
             return
         for row in s["memory"]:
             try:
@@ -201,8 +197,8 @@ class Engine:
                         or not 0 <= age <= RECENT):
                     raise ValueError
             except (OSError, ValueError, KeyError, TypeError):
-                raise Stop("Project memory needs a fresh check. Run every check command under memory in "
-                           f"status {s['id']} from a private terminal, then repeat this command. "
+                raise Stop(f"Project memory needs a fresh check. Run the check lines that status {s['id']} "
+                           "prints in a private terminal, then repeat this command. "
                            "If a check fails, review the facts in Omokage and start a new run.") from None
         # This step moves the nonce on. The receipts cannot serve another command.
         save(self.path, s, "memory checks current")
@@ -262,10 +258,7 @@ class Engine:
     def plan(self):
         s = self.s
         action = "draft" if s["phase"] == "draft" else "review"
-        # Shogun gives this file to its planner only. It is no run file and no reviewed input.
-        packet = self.c.memory("shogun") if action == "draft" else None
-        extra = ["--memory", packet["path"]] if packet else []
-        row = self.model("shogun."+action, lambda:self.c.call("shogun", action, s["plan"], *extra))
+        row = self.model("shogun."+action, lambda:self.c.shogun(action, s["plan"]))
         phase = row["status"]
         if phase == "needs_input" or row.get("stuck"):
             return self.wait(row.get("requests") or row.get("findings") or "Clarify the plan", None)
@@ -381,6 +374,6 @@ class Engine:
         while s["phase"] in actions:
             if until_research and s["phase"] == "researched":
                 return
-            if s["phase"] in APPROVED:
+            if s["phase"] in ("ready", "work", "code_review", "verify"):
                 self.check()
             actions[s["phase"]]()

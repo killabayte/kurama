@@ -12,8 +12,6 @@ import unittest
 BASE=Path(__file__).resolve().parents[1]
 FAMILY=os.environ.get("TEST_FAMILY")
 OMOKAGE=Path(FAMILY or ".")/"omokage/omokage.py"
-VENV=OMOKAGE.parent/".venv/bin/python"
-PYTHON=shlex.quote(str(VENV if VENV.is_file() else sys.executable))
 
 
 @unittest.skipUnless(FAMILY, "Set TEST_FAMILY to trusted sibling checkouts")
@@ -47,6 +45,7 @@ class Pipeline(unittest.TestCase):
         p=subprocess.run([sys.executable, BASE/"kurama.py", *args], input=task, cwd=self.app,
                          text=True, env=self.env, capture_output=True, timeout=45)
         self.assertEqual(code, p.returncode, (p.stdout, p.stderr))
+        self.err=p.stderr
         self.assertNotIn("Traceback", p.stderr)
         return json.loads(p.stdout) if p.stdout else p.stderr
 
@@ -84,21 +83,22 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.events().count("blind"), 2)
 
     def test_memory(self):
-        if not OMOKAGE.is_file() or subprocess.run(PYTHON+" -c 'import cryptography'", shell=True,
+        # The operator's own terminal with Omokage's Python active. Kurama gets neither the key nor the store.
+        env=dict(self.env, OMOKAGE_HOME=str(self.tmp/"vault"),
+                 PATH=str(OMOKAGE.parent/".venv/bin")+os.pathsep+self.env["PATH"])
+        if not OMOKAGE.is_file() or subprocess.run("python3 -c 'import cryptography'", shell=True, env=env,
                                                    capture_output=True).returncode:
             self.skipTest("Needs an Omokage checkout and its cryptography package")
         secret=self.tmp/"key"
         secret.write_text("synthetic-only-passphrase\n")
         def omokage(command, data=None, code=0):
-            # The operator's own terminal. Kurama gets neither this key nor the store.
             with secret.open() as key:
                 p=subprocess.run(command, shell=True, text=True, capture_output=True, pass_fds=[key.fileno()],
                                  input=json.dumps(data) if data else None,
-                                 env=dict(self.env, OMOKAGE_HOME=str(self.tmp/"vault"),
-                                          OMOKAGE_KEY_FD=str(key.fileno())))
+                                 env=dict(env, OMOKAGE_KEY_FD=str(key.fileno())))
             self.assertEqual(p.returncode, code, p.stderr)
             return json.loads(p.stdout) if p.stdout else None
-        tool=f"{PYTHON} {shlex.quote(str(OMOKAGE))} p1 %s --project"
+        tool="python3 "+shlex.quote(str(OMOKAGE))+" p1 %s --project"
         omokage(tool % "init")
         files=[]
         for reader in ("shinobi", "shogun", "niten"):
@@ -110,9 +110,10 @@ class Pipeline(unittest.TestCase):
             omokage(tool % "context"+" > "+shlex.quote(str(files[-1])), {"reader": reader,
                                                                         "versions": {pin["key"]: 1}})
         run=self.ready(*files, "--max-calls", "7")
-        def check(status=0, rows=slice(None), code=0):
-            for row in self.cli("status", run, code=status)["memory"][rows]:
-                omokage(row["check"].replace("python3", PYTHON, 1), code=code)
+        def check(status=0):
+            self.cli("status", run, code=status)
+            for line in self.err.splitlines():  # The exact printed text, through sh -c.
+                omokage(line)
         self.assertIn("fresh check", self.cli("implement", run, code=2))
         check()
         self.env["ECHO"]="1"
@@ -124,6 +125,7 @@ class Pipeline(unittest.TestCase):
         self.assertIn("fresh check", self.cli("resume", run, "--extend", "2", code=2))
         self.assertEqual(self.cli("status", run)["max_calls"], 7)
         check()
+        line=self.err.splitlines()[0]
         self.assertEqual(self.cli("resume", run, "--extend", "2")["phase"], "done")
         self.assertEqual(self.events(), ["memory shinobi", "shinobi", "memory shogun", "shogun", "review-plan",
                                          "memory niten", "work", "memory niten", "work", "review-1",
@@ -132,7 +134,7 @@ class Pipeline(unittest.TestCase):
             if file.is_file():
                 self.assertNotIn("only-", file.read_text(errors="replace"), file)
         omokage(tool % "revoke", pin)
-        check(rows=slice(1), code=2)
+        omokage(line, code=2)
 
     def test_stale_acceptance_receipt(self):
         run=self.ready()

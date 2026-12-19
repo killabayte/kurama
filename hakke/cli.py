@@ -129,7 +129,7 @@ def execute(args):
             engine.clarify(text)
         if action in ("implement", "resume"):
             # Before any retry or budget change. A refused command changes nothing.
-            engine.fresh(getattr(args, "retry", False))
+            engine.fresh()
         if action == "resume":
             if args.retry:
                 engine.retry()
@@ -145,7 +145,10 @@ def main(argv=None):
     args = parser().parse_args(argv)
     try:
         out = execute(args)
+        # Plain lines, not JSON: a copy from the terminal must run as shown.
+        lines = out.pop("checks", []) if isinstance(out, dict) else []
         print(json.dumps(out, ensure_ascii=False, indent=2))
+        sys.stderr.write("".join(line+"\n" for line in lines))
         if isinstance(out, dict) and (out.get("ready") is False or out.get("phase") == "needs_input"):
             return 2
         if args.action == "verify" and out.get("phase") != "done":

@@ -6,7 +6,7 @@ import signal
 import subprocess
 import sys
 
-from .store import READERS, Stop, encode, packets
+from .store import Stop, encode, packets
 
 PATHS = {
     "shinobi": "shinobi/skills/shinobi/scripts/shinobi.py",
@@ -102,16 +102,11 @@ def screen(family, turns, label="user message"):
         guard.clean(turn, label)
 
 
-def hide(data, values):
-    """Replace exact fact values in a stop reason a model wrote, before Hakke stores or shows it."""
-    if isinstance(data, str):
-        for value in values:
-            data = data.replace(value, "[memory]")
-    elif isinstance(data, list):
-        data = [hide(item, values) for item in data]
-    elif isinstance(data, dict):
-        data = {key:hide(item, values) for key, item in data.items()}
-    return data
+def hide(texts, packet):
+    """Replace exact fact values in stop texts from the model that read the packet, before Hakke stores them."""
+    for fact in packet["payload"]["facts"] if packet else []:
+        texts = [text.replace(fact["value"], "[memory]") for text in texts]
+    return texts
 
 
 class Clients:
@@ -143,10 +138,14 @@ class Clients:
                 return packet
         return None
 
-    def values(self):
-        """Every fact value of this run, for hide."""
-        return [fact["value"] for row in filter(None, map(self.memory, READERS))
-                for fact in row["payload"]["facts"]]
+    def shogun(self, action, plan):
+        """Draft or review. Shogun gives the packet file to its planner only: no run file, no reviewed input."""
+        packet = self.memory("shogun")
+        extra = ["--memory", packet["path"]] if packet and action == "draft" else []
+        row = self.call("shogun", action, plan, *extra)
+        if packet:
+            row["requests"] = hide(row["requests"], packet)
+        return row
 
     def exa(self):
         if not self.s["local"]:
@@ -171,8 +170,7 @@ class Clients:
         else:
             flags.extend(["--permission-mode", "acceptEdits"])
         flags.extend(["--disallowedTools", ",".join(deny)])
-        # Read the operator's files before the paid call, not after it.
-        row, values = self.memory(key), self.values()
+        row = self.memory(key)
         if row:
             instruction, packet = instruction+MEMORY, {**packet, "memory": row["payload"]}
         prompt = (instruction + "\nNever delegate. Never run other model clients or orchestration helpers. "
@@ -186,7 +184,7 @@ class Clients:
         data = response.get("structured_output")
         if not isinstance(data, dict) or not isinstance(data.get("blocked"), str):
             raise Stop("Missing structured Claude response")
-        data["blocked"] = hide(data["blocked"], values)
+        data["blocked"], = hide([data["blocked"]], row)
         return {"data": data, "usage": response.get("usage") or {}, "usd": response.get("total_cost_usd")}
 
     def research(self):
