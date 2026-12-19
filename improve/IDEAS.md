@@ -5,7 +5,7 @@ One R number per cause. Done means implemented on a candidate branch until the o
 | ID | Owner and source | Status | Decision |
 | --- | --- | --- | --- |
 | R1 | Kurama and Kagami K16 | Done | Simulate completed inspection and confirmed lines. Isolate client settings. Restore Kurama to Kagami’s caller tests. |
-| R2 | Kurama K13, Niten N11 | Done | Compare version and final digest before replay. If an older Niten omits them, request a fresh check. |
+| R2 | Kurama K13, Niten N11 | Done | Compare version and final digest before accepting or replaying a receipt. Every pinned Niten reports them, so the path for an older Niten is gone (2026-12-19). |
 | R3 | Kurama K14 | Done | Escape both Unicode line separators in Background. Shogun’s direct clarification path remains open under S4. |
 | R4 | Kurama and Kagami K9 | Done | Pass the saved environment profile. Retire the separate file and flag in Kagami. |
 | R5 | Kagami K7 | Open | Measure criteria drift and missed defects with K11 before changing the blind turn or two-unit reservation. |
@@ -22,7 +22,7 @@ One R number per cause. Done means implemented on a candidate branch until the o
 | R16 | Kurama and Tengu | Done | The owner removed `optimize`, its tests and Kurama's Tengu checkout in 1.1.0. Tengu's caller check no longer calls Kurama. |
 | R17 | Kurama | Done | A research retry passes the stored rejection as `last_rejection`. Sealing clears it. Next check: a live retry after a rejected brief. |
 | R18 | Kurama and Shinobi | Open | R17 now gives the retry Shinobi’s 400-character message. Close if the next over-long quote passes after one retry. |
-| R19 | Kurama | Done | Claude Code 2.1.63 renamed `Task` to `Agent` and keeps `Task` as an alias. The entry is redundant on current clients. Drop it with the next edit of each `SKILL.md`. |
+| R19 | Kurama | Done | Claude Code 2.1.63 renamed `Task` to `Agent` and keeps `Task` as an alias. The entry was redundant on current clients. It is gone from every family skill and from Kurama's client flags (2026-12-19). |
 | R20 | Kurama, live trial 2026-12-18 | Done | The Niten lead runs with `acceptEdits`. An unapproved check command stopped the run at `needs_input`. Quick start now says to allow the plan’s checks in the target. |
 | R21 | Shogun, live trial 2026-12-18 | Done in Shogun f5de253 | The read-only reviewer could not bind 127.0.0.1 and opened an access finding. Shogun now treats this limit like Niten does. |
 | R22 | Kurama and Omokage O3 | Done | 1.2.0 takes Omokage packets with `--memory`, checks them without the key, keeps pins only, sends each to one reader and binds them to approval. The Shogun planner gets its packet through `draft --memory`. The operator runs `check`, and Kurama accepts the receipt once. Next check: count packets per run and failed or expired receipts in five runs before changing the 15-minute window. |
