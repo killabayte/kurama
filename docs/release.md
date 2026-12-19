@@ -1,3 +1,10 @@
+# Kurama 1.4.0 · 2026-12-19
+
+- `retro ID` prints the retrospective of a run as JSON, and `retro ID --text` as plain lines: each visit to a skill in order, wall time, time in calls, the tokens and the cost that a client reported, repairs and the Kagami checks. It reads the saved steps, the calls, their receipts and the `stats` of Shogun and Niten. It starts no model and leaves the run as it is. An unknown number is null in JSON and `?` in text, never zero. Only `accepted` means acceptance. See [the fields](integration.md#caller-contract).
+- Shinobi's run record now holds the effort of Kurama's researcher. Kurama sets `CLAUDE_EFFORT` for Shinobi's `init`, which runs outside the researcher's session.
+- For maintainers: `/add-skill REQUEST` in the Kurama checkout assesses where a proposed capability belongs before anyone builds it. [family.json](../family.json) is the index of the seven projects and of two planned ones. The skill reads only and returns one of `REUSE`, `EXTEND`, `COMPOSE`, `CREATE`, `REJECT` or `DEFER`. The installer does not link it, and no run uses it.
+- Runs and approval keys of 1.3.0 work unchanged. The JSON responses of the existing run commands do not change.
+
 # Kurama 1.3.0 · 2026-12-19
 
 - `rate ID` records one rating of the whole run. Send `{"rating": N, "change": "..."}`, with N from 1 to 5, on stdin. Kurama screens the text as a user message and writes the rating where the improvement cycles of the skills read ratings: with Shinobi’s `feedback`, in `feedback.md` of the current Shogun run if the run has a plan, and with Kagami’s `feedback` for the newest plan of the run that Kagami checked. The skill asks for the rating after `done` and when you give up a run that has a report.
