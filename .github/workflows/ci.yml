@@ -30,31 +30,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: killabayte/shogun
-          ref: 8659c37b3fffbbb9ca425a39a90217813cd2be78
+          ref: 27ab7a9bf815625f9b5af2514d4f9e534ae1c1c5
           path: shogun
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: killabayte/niten
-          ref: 8e9080359add8914605c715fc889d95cac370ada
+          ref: e03879c6cc2fcfa7c30535a46ba52fc25acd5a45
           path: niten
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: killabayte/shinobi
-          ref: 4145a023a14c46638cc9b2983f9e787888929184
+          ref: 9ae09164a7e905ba536fee20ce209eec29d8b488
           path: shinobi
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: killabayte/kagami
-          ref: d493b188c8e357f09c563071aa4d5a276dc7cd18
+          ref: 25060df1099140fc5d7fdb77a5738fbe8561f901
           path: kagami
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: killabayte/omokage
-          ref: a1aa3199c3409a370035d7b1b871e6b589d27a88
+          ref: 8caf183c6fd7bae8e71dcaca9fbeaf4aa69c5934
           path: omokage
           persist-credentials: false
       - run: python -m pip install -r omokage/requirements.txt
