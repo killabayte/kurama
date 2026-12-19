@@ -124,6 +124,11 @@ class Protocol(unittest.TestCase):
         with patch("hakke.cli.repo", return_value=self.repo):
             for flags in (["--retry"], []):
                 self.assertEqual(main(["resume", self.folder.name, *flags, "--extend", "2"]), 2)
+            # A new run has read every packet. Its first pause hides a fact that no call has delivered yet.
+            with patch("hakke.cli.screen"), patch("sys.stdin.read", return_value="Task"), patch("builtins.print"), \
+                    patch.object(Engine, "model", return_value={"data": {"blocked": "Why Use /ready?"}}):
+                main(["research", "--local", "--memory", str(self.base/"packet0.json")])
+        self.assertIn("Why [memory]?", [read(file)["reason"] for file in self.folder.parent.glob("*/state.json")])
         engine = self.engine()
         self.assertEqual([engine.s[k] for k in ("phase", "retry", "max_calls")], ["needs_input", "work", 8])
         receipt = self.folder/"current-shogun.json"

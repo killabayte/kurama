@@ -23,7 +23,7 @@ Add `--memory FILE` only for each Omokage packet file the user names. Never open
 
 At `awaiting_approval`, read the brief and plan. Summarize scope, stages, assumptions, risks and checks. Show the run ID and plan path. Stop for a fresh explicit decision on that plan.
 
-Only after approval, use `approve ID KEY` with that plan’s exact `approval_key`. Run `implement ID` only if the user requested implementation. With memory, show the `memory` rows before approval. Say that Shinobi and Shogun have already read their packets. When a command asks for a memory check, give the user the check lines that `status ID` prints on stderr, unchanged, to run in a private terminal. Repeat the command only after the user says the checks ran. If a check failed, stop. For a correction, send the new user text to `clarify ID` on stdin and request approval again. Apply the same gate to every replacement plan.
+Only after approval, use `approve ID KEY` with that plan’s exact `approval_key`. Run `implement ID` only if the user requested implementation. With memory, show the `memory` rows before approval. If a row names `shinobi` or `shogun`, say that this reader has already read its packet. When `next` or an error asks for a memory check, give the user the check lines that `status ID` prints on stderr, unchanged, to run in a private terminal. After the user says the checks ran, follow `next`. Repeat only a command that Kurama refused for a missing check. If a check failed, stop. For a correction, send the new user text to `clarify ID` on stdin and request approval again. Apply the same gate to every replacement plan.
 
 ## 3. Report or recover
 

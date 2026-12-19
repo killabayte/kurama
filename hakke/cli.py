@@ -81,6 +81,7 @@ def execute(args):
         runs = [read(p) for p in (project(root)/"runs").glob("*/state.json")]
         return [{k:s[k] for k in ("id", "updated", "phase")} for s in
                 sorted(runs, key=lambda r:r["updated"], reverse=True)]
+    memory = []  # A new run reads every packet below. Their values seed the pause filter.
     if action in NEW:
         raw = sys.stdin.read()
         turns = json.loads(raw) if args.turns else [raw]
@@ -106,6 +107,7 @@ def execute(args):
     with locked(state["repos"]):
         folder, state = load(root, args.id)
         engine = Engine(folder, state)
+        engine.c.values += [fact["value"] for row in memory for fact in row["payload"]["facts"]]
         if action == "approve":
             engine.approve(args.key)
             return report(state, folder)
