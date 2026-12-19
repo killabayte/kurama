@@ -83,6 +83,8 @@ Approval records your decision and stops. Implementation includes final review. 
 
 Check before you commit. `verify ID` checks a complete result again and stops before repairs. A zero exit alone can mean Kurama is waiting for approval.
 
+`retro ID --text` shows what a run did: each visit to a skill in order, the time, the tokens and the cost that a client reported, the repairs and the Kagami checks. `retro ID` prints the same as JSON. It reads saved records and starts no model. An unknown number shows as `?`, not as zero.
+
 ## Settings
 
 | Stage | Requested profile in [models.json](models.json) |
