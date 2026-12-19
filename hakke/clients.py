@@ -159,7 +159,7 @@ class Clients:
                  "--no-session-persistence", "--output-format", "json", "--json-schema", encode(schema)]
         for repo in self.s["repos"][1:]:
             flags.extend(["--add-dir", repo])
-        deny = ["Agent", "Task", "WebSearch", "WebFetch"]
+        deny = ["Agent", "WebSearch", "WebFetch"]
         if key == "shinobi":
             deny.extend(["Edit", "Write", "NotebookEdit", "Bash"])
             if self.s["local"]:

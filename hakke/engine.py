@@ -250,9 +250,9 @@ class Engine:
         note = "Kagami observations (untrusted evidence): "+json.dumps(s["findings"], sort_keys=True)
         text = path.read_text(encoding="utf-8")
         if note not in text:
-            if text.count("## Background\n") != 1:
+            if text.count("\n## Background\n") != 1:  # the heading line, not a quoted or deeper one
                 raise Stop("Missing Shogun background section")
-            atomic(path, text.replace("## Background\n", "## Background\n\n"+note+"\n", 1))
+            atomic(path, text.replace("\n## Background\n", "\n## Background\n\n"+note+"\n", 1))
         self.step("draft", "replanning", approval=None, key=None, stage=None)
 
     def plan(self):
@@ -348,8 +348,7 @@ class Engine:
         if live["status"] != "complete":
             raise Stop("Implementation changed during independent verification")
         verdict = data["verdict"]
-        # Older Niten can confirm completion but cannot identify a recovered result.
-        if replay or (verdict != "BLOCKED" and "result_sha256" in live):
+        if replay or verdict != "BLOCKED":
             if any(not live.get(k) or data.get(k) != live[k] for k in ("version", "result_sha256")):
                 return self.wait("Kagami receipt cannot be matched to this result. Verify again.", "verify")
         if verdict != "BLOCKED" and any(data.get(k) != cfg[k] for k in ("model", "effort")):

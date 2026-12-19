@@ -2,7 +2,7 @@
 name: kurama
 description: Coordinate a DevOps task with Kurama from research through a reviewed plan, human approval, staged implementation and independent acceptance. Use /kurama to start or resume a run.
 disable-model-invocation: true
-disallowed-tools: Edit Write NotebookEdit Agent Task WebSearch WebFetch
+disallowed-tools: Edit Write NotebookEdit Agent WebSearch WebFetch
 ---
 
 # Kurama

@@ -31,6 +31,6 @@ Exit 0 includes ordinary stops. Standalone verification exits 1 for a repair rou
 | [Kagami](https://github.com/killabayte/kagami/blob/main/docs/integration.md) | `verify.py RUN --niten PATH` with `KAGAMI_MODEL` and `KAGAMI_EFFORT`. Accept exits 0, 1, 2. Route the verdict. The Markdown card sits beside `report.json`. |
 | [Omokage](https://github.com/killabayte/omokage/blob/main/docs/integration.md) | Optional. Read `context` output files. Enforce the packet contract and the digest of the canonical payload. Reject an expired fact and a file inside a target repository. Store the pins and the file path, not the packet. After approval print one plain shell line per packet. It pipes `reader`, `versions`, `sha256` and a `nonce` to `check` and saves stdout as `RUN_DIR/current-READER.json`. The operator runs it. Require `current`, the pinned `sha256`, the current `nonce` and a `checked` time from 0 to 900 seconds ago. Hakke never calls Omokage. |
 
-Niten b346afa lacks result identifiers. A fresh check uses Kagami’s before and after snapshot checks. Never replay a Kagami receipt unless Niten confirms both `version` and `result_sha256`.
+Never accept or replay a Kagami receipt unless Niten confirms both `version` and `result_sha256`.
 
 [CI](../.github/workflows/ci.yml) is the pin list. Exercise new pins with `make test-family` and rerun affected caller suites before moving them. The doubles test the handoffs. They cannot establish provider access or model quality.

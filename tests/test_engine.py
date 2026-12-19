@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from hakke.cli import main
 from hakke.engine import Engine, binding, nonce, report, spent
-from hakke.store import ROOT, Stop, create, load, locked, now, packets, read, save, stages, validate
+from hakke.store import ROOT, Stop, create, load, locked, now, packets, read, stages, validate
 
 
 class Protocol(unittest.TestCase):
