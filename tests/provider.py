@@ -30,6 +30,9 @@ if "--json-schema" in args:
         event("memory "+role)
     if "english" in spec:
         event("shinobi")
+        finding=spec["findings"]["items"]
+        assert finding["properties"]["coverage"]["enum"] == ["full", "partial", "none"]
+        assert "coverage" not in finding["required"]
         assert arg("--effort") == "xhigh" and "Bash" in arg("--disallowedTools")
         assert "requirement" in prompt
         packet=json.loads(prompt.split("\n")[-1])
@@ -45,7 +48,10 @@ if "--json-schema" in args:
                   local=local,
                   external=[], no_match=[], web_skip="Local fixture.",
                   findings=[dict(kind="fact", claim="Read the chart", impact="Check staging",
-                                 refs=["T1"]+["L"+str(i) for i in range(1, len(local)+1)])],
+                                 refs=["T1"]+["L"+str(i) for i in range(1, len(local)+1)]),
+                            dict(kind="alternative", claim="The `ready` value already controls it.",
+                                 impact="Change one value. Check: read values.yaml.", coverage="full",
+                                 refs=["T1", "L1"])],
                   gaps=[], blocked="")
     elif "plan" in spec:
         event("shogun")
