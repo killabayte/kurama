@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: killabayte/shinobi
-          ref: 9ae09164a7e905ba536fee20ce209eec29d8b488
+          ref: d0697e9454931e48723ef53a9da652fa26914d1f
           path: shinobi
           persist-credentials: false
       - uses: actions/checkout@v4

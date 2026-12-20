@@ -73,6 +73,12 @@ class Pipeline(unittest.TestCase):
         self.assertTrue(Path(out["result"]).is_file())
         state=json.loads((Path(out["run_dir"])/"state.json").read_text())
         self.assertRegex(state["findings"]["result_sha256"], r"^[0-9a-f]{64}$")
+        # How far an existing option meets the request reaches Shogun, and only the finding that has it.
+        brief=Path(state["plan"])/"sources/shinobi"
+        self.assertIn("- **Alternative, full coverage** [T1, L1] The `ready` value already controls it.",
+                      (brief/"report.md").read_text())
+        self.assertEqual([f.get("coverage") for f in json.loads((brief/"evidence.json").read_text())["findings"]],
+                         [None, "full"])
         self.assertEqual(self.events(), ["shinobi", "shogun", "review-plan", "work", "review-1",
                                         "work", "review-2", "review-final", "blind", "inspect"])
         self.assertEqual(self.cli("budget", run)["reserved_calls"], 10)
