@@ -75,7 +75,7 @@ Approval records your decision and stops. Implementation includes final review. 
 
 | Response | What to do |
 | --- | --- |
-| `researched` | Read the sealed brief. Use `resume ID` to plan. When `existing` shows an option that already meets the request with no change, run its check. If it is enough, end the run with `stop ID`. |
+| `researched` | Read the sealed brief. Use `resume ID` to plan. When `existing` shows an option with `no_change` and `current` both true, it already meets the request with no change: run its check. If it is enough, end the run with `stop ID`. |
 | `stopped` | You ended the run before any implementation. Nothing changed and nothing is accepted. `clarify ID` reopens it. |
 | `awaiting_approval` | Review the plan. Use `approve ID KEY` or send a correction on stdin to `clarify ID`. |
 | `ready` | Start the approved work with `implement ID`. |

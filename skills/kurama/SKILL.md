@@ -21,7 +21,7 @@ Add `--memory FILE` only for each Omokage packet file the user names. Never open
 
 ## 2. Wait for approval
 
-When a reply holds `existing` with `no_change` true, at `researched` or `awaiting_approval`, start with that option: its claim, its limits, its check and where it is defined. If `current` is not true, say that its sources changed or could not be checked. If `can_stop` is true, say that this run changed nothing and ask whether to stop here or to plan a change. To stop, use `stop ID`. If `can_stop` is false, the run has already built: say that its earlier edits remain, and do not offer `stop`. To plan from `researched`, use `resume ID`. A stopped run is never accepted work.
+When a reply holds `existing` with `no_change` true, at `researched` or `awaiting_approval`, start with that option: its claim, its limits, its check and where it is defined. Recommend it only when `current` is true. Otherwise say that its sources changed or could not be checked, and that nobody should rely on it before a new check. If `can_stop` is true, say that this run changed nothing and ask whether to stop here or to go on. To stop, use `stop ID`. To go on from `researched`, use `resume ID`, which plans a change. At `awaiting_approval` the plan exists: offer it for approval. If `can_stop` is false, the run has already built: say that its earlier edits remain, and do not offer `stop`. A stopped run is never accepted work.
 
 At `awaiting_approval`, read the brief and plan. Summarize scope, stages, assumptions, risks and checks. Show the run ID and plan path. Stop for a fresh explicit decision on that plan.
 
