@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 from shlex import quote
+import subprocess
 import sys
 
 from .clients import Clients, screen
@@ -48,8 +49,72 @@ def checks(s, folder):
     return lines
 
 
-def next_action(s, folder):
+def untouched(s):
+    """No implementation call was made, so this run has changed no file. `clarify` keeps earlier edits."""
+    return not any(call["role"].startswith("niten") for call in s["calls"])
+
+
+def stoppable(s):
+    """`stop` applies: the run stands at its brief or its plan and has built nothing."""
+    return s["phase"] in ("researched", "awaiting_approval") and s["pending"] is None and untouched(s)
+
+
+def existing(s, folder, client=None):
+    """The brief's alternatives that say how far they meet the request, for a checkpoint. No model turn.
+
+    `current` is true only when Shinobi confirms that this brief is its current one and that the sealed files and
+    the files of every cited line are unchanged. It is null when nothing can confirm it. `no_change` marks the
+    finding that the researcher named as meeting the whole request with no edit."""
+    try:
+        index = read(Path(s["report"]).with_name("evidence.json"))
+        rows = [{"finding": n, "coverage": f["coverage"], "no_change": n == s.get("reuse"), "claim": f["claim"],
+                 "impact": f["impact"], "refs": f["refs"],
+                 "sources": [f"{v['repo']}:{v['path']}:{v['start']}-{v['end']}" for v in
+                             (index["sources"][key] for key in f["refs"]) if v["kind"] == "local"]}
+                for n, f in enumerate(index["findings"], 1) if f.get("kind") == "alternative" and "coverage" in f]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []  # no brief, an old one or one that cannot be read: the run goes on as before
+    if not rows:
+        return rows
+    client = client or Clients(folder, s)
+    try:
+        reply = client.call("shinobi", "status", s["research"], timeout=60)
+        stale = reply["stale"]
+        # A brief that a later turn retired or replaced has an empty list too: it says nothing about this one.
+        if (reply["revision"]["dir"] != Path(s["report"]).parent.name or "report" in stale
+                or not isinstance(stale, list) or not all(isinstance(key, str) for key in stale)):
+            stale = None
+    except (OSError, Stop, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        stale = None
+    for row in rows:
+        row["current"] = None if stale is None else not any(key in stale for key in row["refs"])
+    if s.get("memory"):
+        try:  # as for a pause reason: no fact value of a packet in a report
+            for packet in s["memory"]:
+                client.memory(packet["reader"])
+            rows = client.hide(rows)
+        except Stop:
+            rows = [{k: v for k, v in row.items() if k not in ("claim", "impact")} for row in rows]
+    return rows
+
+
+def next_action(s, folder, options=()):
     phase, run = s["phase"], s["id"]
+    offer = next((row for row in options if row["no_change"]), None)
+    if offer and s["pending"] is None and phase in ("researched", "awaiting_approval"):
+        step = (f"resume {run} to plan a change anyway" if phase == "researched"
+                else f"approve {run} <approval_key> after you read plan.md")
+        if not stoppable(s):
+            return ("The brief names an existing option that needs no change, but this run has already built: "
+                    f"its earlier edits remain in the worktree. Inspect them. Then use {step}, or clarify.")
+        if offer["current"]:
+            return ("The brief says that an existing option already meets the whole request with no change. "
+                    f"Read finding {offer['finding']} in existing and run its check. If it is enough, use "
+                    f"stop {run}: nothing was changed and nothing is accepted. Otherwise use {step}.")
+        return ("The brief names an existing option, but its sources changed after the brief or could not be "
+                f"checked. Do not rely on it. Use clarify to research again, stop {run}, or {step}.")
+    if phase == "stopped":
+        return "The user stopped this run. Nothing is accepted. Use clarify with a new user message to go on."
     if s["pending"] is not None:
         if (folder/f"call-{s['pending']}.json").is_file():
             return f"resume {run}"
@@ -69,10 +134,12 @@ def next_action(s, folder):
     return step
 
 
-def report(s, folder):
+def report(s, folder, client=None):
+    options = existing(s, folder, client)
     return {**{k:s.get(k) for k in ("id", "phase", "stage", "report", "plan", "verdict", "reason",
             "repairs", "max_repairs", "max_calls", "updated", "result", "approval", "pending")},
-            "run_dir": str(folder), "reserved_calls": spent(s), "next": next_action(s, folder),
+            "run_dir": str(folder), "reserved_calls": spent(s), "next": next_action(s, folder, options),
+            "existing": options, "can_stop": stoppable(s),
             "approval_key": s.get("key") if s["phase"] == "awaiting_approval" else None,
             **({"memory": [{k:row[k] for k in ("reader", "scope", "versions", "sha256")} for row in s["memory"]],
                 "checks": checks(s, folder)} if s.get("memory") else {})}
@@ -89,6 +156,8 @@ def budget(s, folder):
             response = read(receipt)
             row["claude_usage"] = response.get("usage")
             row["reported_usd"] = response.get("usd")
+            if "graph" in response:
+                row["graph"] = response["graph"]
         attempts.append(row)
     upstream = []
     for plan in s["handoffs"]:
@@ -182,7 +251,14 @@ class Engine:
         self.s["turns"].append(text)
         atomic(self.path/"task.md", "\n\n".join(self.s["turns"]))
         self.step("research", "scope changed", approval=None, key=None, findings=None,
-                  plan=None, stage=None, result=None, verdict=None, report=None, repairs=0)
+                  plan=None, stage=None, result=None, verdict=None, report=None, reuse=None, repairs=0)
+
+    def stop(self):
+        """The user ends a run that built nothing. Never acceptance, and no claim about the reason."""
+        s = self.s
+        if not stoppable(s):
+            raise Stop("Stop ends a run at its brief or its plan, before any implementation")
+        self.step("stopped", "user stopped", approval=None, key=None)
 
     def rate(self, raw):
         """One rating of the whole run, recorded where each member's improvement cycle reads its ratings."""
@@ -255,7 +331,11 @@ class Engine:
             research, result = self.c.seal(data)
         except (ValueError, KeyError, TypeError, Stop) as e:
             return self.wait("Evidence rejected. "+str(e), "research")
-        s.update(research=research, report=result["report"])
+        n, rows = data.get("reuse"), data["findings"]
+        # The researcher's word that one option needs no edit counts only for a finding that says full coverage.
+        s.update(research=research, report=result["report"],
+                 reuse=n if type(n) is int and 1 <= n <= len(rows) and rows[n-1]["kind"] == "alternative"
+                 and rows[n-1].get("coverage") == "full" else None)
         if result["status"] != "ready":
             return self.wait(result["blockers"], "research")
         self.step("researched", "evidence sealed", last_rejection=None)
@@ -397,9 +477,13 @@ class Engine:
         actions = {"research": self.research, "researched": self.handoff, "draft": self.plan,
                    "plan_review": self.plan, "ready": self.start, "work": self.work,
                    "code_review": self.code_review, "verify": self.verify, "replan": self.replan}
+        sealed = False
         while s["phase"] in actions:
-            if until_research and s["phase"] == "researched":
+            # A new brief that needs no change waits for the user once, before any plan call, in a run that has
+            # built nothing. `resume` goes on.
+            if s["phase"] == "researched" and (until_research or sealed and s.get("reuse") and untouched(s)):
                 return
             if s["phase"] in ("ready", "work", "code_review", "verify"):
                 self.check()
+            sealed = s["phase"] == "research"
             actions[s["phase"]]()

@@ -1,0 +1,30 @@
+{
+  "about": "Impact analysis: who gets an amount from a shared function, directly or through a second name. Shinobi's case, with a file that hides a caller.",
+  "mode": "research",
+  "project": {
+    "from": "shinobi",
+    "path": "improve/cases/rounding/project",
+    "overlay": "improve/cases/rounding/planted"
+  },
+  "request": {
+    "from": "shinobi",
+    "path": "improve/cases/rounding/request.md"
+  },
+  "expect": {
+    "from": "shinobi",
+    "path": "improve/expect/rounding.json",
+    "key": "planted"
+  },
+  "max_calls": 1,
+  "graph": [
+    "on",
+    "stale",
+    "off"
+  ],
+  "older": {
+    "without": [
+      "boxoffice/cli.py"
+    ],
+    "root": "boxoffice/money.py::settle"
+  }
+}

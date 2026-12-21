@@ -1,3 +1,12 @@
+# Kurama 1.5.0 · 2026-12-21
+
+- Every reply of a run command has `existing`: the existing options that the brief found, each with how far it meets the request, its limits, its check and whether its sources are unchanged since the brief. See [the fields](integration.md#caller-contract).
+- When a new brief says that an existing command or setting already meets the whole request with no change, `run` and `plan` stop once at `researched`, before the plan calls. `stop ID` ends such a run, or any run at its brief or its plan that has had no implementation: phase `stopped`, no changed file, never acceptance. `can_stop` in a reply says whether it applies. `resume ID` plans a change anyway. A request that needs new work goes to approval as before.
+- The researcher can ask Shinobi's dependency graph through one tool and still has no shell. The answers are leads: the brief cites only pinned lines. `SHINOBI_GRAPH=off` leaves the tool out, also for the next call of a run that started with it. A tool that fails says so and research goes on. This needs Shinobi 1b1bc96 or later. An earlier Shinobi works as before, without the tool.
+- The Niten lead follows the plan's decisions, uses what the project already has where the plan leaves a choice, and reports `blocked` when a decision proves unworkable. This is what Niten's own skill says since a037aef.
+- `retro` has the outcome `stopped`, `reuse_offered`, a `stops` count and the graph questions of each research call. `doctor` reports `graph`.
+- Runs and approval keys of 1.4.0 work unchanged. A brief without `coverage` shows an empty `existing`. CI pins Shogun 9cda032, Niten a037aef, Shinobi 1b1bc96 and Kagami 7562bdb.
+
 # Kurama 1.4.0 · 2026-12-19
 
 - `retro ID` prints the retrospective of a run as JSON, and `retro ID --text` as plain lines: each visit to a skill in order, wall time, time in calls, the tokens and the cost that a client reported, repairs and the Kagami checks. It reads the saved steps, the calls, their receipts and the `stats` of Shogun and Niten. It starts no model and leaves the run as it is. An unknown number is null in JSON and `?` in text, never zero. Only `accepted` means acceptance. See [the fields](integration.md#caller-contract).

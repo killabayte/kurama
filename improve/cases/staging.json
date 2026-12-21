@@ -1,0 +1,18 @@
+{
+  "about": "A setting for one environment. Production must keep its effective settings.",
+  "mode": "delivery",
+  "project": {
+    "from": "shogun",
+    "path": "evals/checks/staging",
+    "only": [
+      "config",
+      "settings.py"
+    ]
+  },
+  "request": {
+    "from": "shogun",
+    "path": "evals/checks/staging/task.md"
+  },
+  "max_calls": 9,
+  "max_repairs": 1
+}

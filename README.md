@@ -75,7 +75,8 @@ Approval records your decision and stops. Implementation includes final review. 
 
 | Response | What to do |
 | --- | --- |
-| `researched` | Read the sealed brief. Use `resume ID` to plan. |
+| `researched` | Read the sealed brief. Use `resume ID` to plan. When `existing` shows an option with `no_change` and `current` both true, it already meets the request with no change: run its check. If it is enough, end the run with `stop ID`. |
+| `stopped` | You ended the run before any implementation. Nothing changed and nothing is accepted. `clarify ID` reopens it. |
 | `awaiting_approval` | Review the plan. Use `approve ID KEY` or send a correction on stdin to `clarify ID`. |
 | `ready` | Start the approved work with `implement ID`. |
 | `needs_input` or an interruption | Read `status ID` and inspect partial changes before retrying. |
@@ -102,6 +103,7 @@ Check before you commit. `verify ID` checks a complete result again and stops be
 | `--repo PATH` / `--turns` | Add an authorized worktree per flag or pass ordered user messages as a JSON array on stdin. |
 | `--memory FILE` | Add one Omokage context packet per reader. See [project memory](#project-memory). |
 | `--local` or `SHINOBI_OFFLINE=1` | Limit Shinobi to local sources. Hosted models still run. Other stages keep their own access. |
+| `SHINOBI_GRAPH=off` | Leave Shinobi's graph tool out of research. The default gives it to the researcher when the Shinobi clone has it. See [design](docs/design.md#existing-options-and-the-graph). |
 | `--max-calls N` / `--max-repairs N` | Default to 32 call units per run and three automatic repairs per scope. |
 
 One clean stage reserves eight units. Each extra stage adds two. Tool use and your outer conversation are separate. Check `budget ID` before extending a limit. See [commands and exit codes](docs/integration.md).
@@ -149,6 +151,7 @@ Start `/tengu` yourself in the family folder. Tengu owns its profile and costs. 
 ## Development
 
 - `make test` runs isolated tests. `make test-family` also exercises all five trusted checkouts with simulated clients. It runs the memory test against a real Omokage clone when one is present and its `.venv` or `python3` has the `cryptography` package. Otherwise it skips that test. Set `FAMILY=/path` to use another folder. [CI](.github/workflows/ci.yml) pins the tested revisions and requires the memory test.
+- To see what a checkout does on four small cases, run `python3 improve/replay.py run --kurama CHECKOUT --arm NAME`: live model calls, never run in CI. `--cap` (45 by default) bounds the call units of all arms together: a job reserves its whole budget before its first call and is not run when the cap cannot cover it. A job builds a project from a sibling's fixture and drives `kurama.py` as an operator would. Hidden checks judge the brief and the result, and the figures come from `retro`. `python3 improve/replay.py compare BASELINE CANDIDATE` prints both arms side by side. The cases are in [improve/cases](improve/cases).
 - Run `/improve-kurama` in this checkout for the [improvement cycle](improve/README.md).
 - Run `/add-skill REQUEST` in this checkout before you add a capability to the family. It compares the request with [family.json](family.json), the index of the projects, and with the local checkouts. It returns an assessment and changes nothing.
 - Preview with `python3 -m http.server 8000 --directory site`. `make publish-site` publishes the committed guide to `gh-pages`.

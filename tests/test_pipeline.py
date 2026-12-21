@@ -41,6 +41,27 @@ class Pipeline(unittest.TestCase):
             subprocess.run(["git", "-C", path, *args], check=True, env=self.env)
         return path
 
+    def shop(self):
+        """A function, a second name for it and a caller that never spells the first name."""
+        for name, text in (("money.py", "def settle(cents):\n    return round(cents / 5) * 5\n"),
+                           ("pricing.py", "from .money import settle as cash_amount\n"),
+                           ("refunds.py", "from .pricing import cash_amount\n\n\ndef refund(cents):\n"
+                                          "    return cash_amount(cents)\n"), ("__init__.py", "")):
+            (self.app/"shop").mkdir(exist_ok=True)
+            (self.app/"shop"/name).write_text(text)
+        for args in (["add", "shop"], ["-c", "user.name=Local", "-c", "user.email=test@example.org", "commit",
+                                       "-qm", "shop"]):
+            subprocess.run(["git", "-C", self.app, *args], check=True, env=self.env)
+        self.env["ASK"]="settle"
+
+    def cited(self, run):
+        """The local lines of the sealed brief, and the graph record of each research call."""
+        state=json.loads((Path(self.cli("status", run)["run_dir"])/"state.json").read_text())
+        index=json.loads((Path(state["report"]).with_name("evidence.json")).read_text())
+        return ({f"{v['path']}:{v['start']}" for v in index["sources"].values() if v["kind"] == "local"},
+                [row["graph"] for row in self.cli("retro", run)["attempts"] if row["skill"] == "shinobi"],
+                sorted(path.name for path in Path(state["research"]).parent.iterdir()))
+
     def cli(self, *args, task="", code=0):
         p=subprocess.run([sys.executable, BASE/"kurama.py", *args], input=task, cwd=self.app,
                          text=True, env=self.env, capture_output=True, timeout=45)
@@ -81,6 +102,10 @@ class Pipeline(unittest.TestCase):
                          [None, "full"])
         self.assertEqual(self.events(), ["shinobi", "shogun", "review-plan", "work", "review-1",
                                         "work", "review-2", "review-final", "blind", "inspect"])
+        # Full coverage alone still needs an edit here: no pause before the plan, and the checkpoint shows it.
+        self.assertEqual([[row[k] for k in ("finding", "coverage", "no_change", "current", "sources")]
+                          for row in out["existing"]], [[2, "full", False, False, ["1:values.yaml:1-1"]]])
+        self.cli("stop", run, code=2)
         self.assertEqual(self.cli("budget", run)["reserved_calls"], 10)
         self.assertEqual(self.cli("resume", run)["phase"], "done")
         self.assertEqual(len(self.events()), 10)
@@ -106,6 +131,183 @@ class Pipeline(unittest.TestCase):
         blind=self.cli("retro", run)
         self.assertEqual([blind["accepted"], blind["skills"][0]["claude"]["input_tokens"]["value"]], [True, None])
         self.assertEqual(blind["time"]["call_seconds"]["measured"], 9)  # ten calls, one with no known end
+
+    def test_reuse_stop(self):
+        self.env["REUSE"]="1"
+        out=self.cli("run", task="Is readiness configurable?")
+        # The brief says that nothing needs to change: stop before the plan calls and show the option.
+        self.assertEqual([out["phase"], self.events(), out["plan"]], ["researched", ["shinobi"], None])
+        row,=out["existing"]
+        self.assertEqual([row[k] for k in ("finding", "coverage", "no_change", "current", "refs", "sources")],
+                         [2, "full", True, True, ["T1", "L1"], ["1:values.yaml:1-1"]])
+        self.assertEqual([row["claim"], row["impact"]], ["The `ready` value already controls it.",
+                                                        "Change one value. Check: read values.yaml."])
+        self.assertIn(f"stop {out['id']}: nothing was changed and nothing is accepted", out["next"])
+        run=out["id"]
+        for refused in (["approve", run, "key"], ["implement", run], ["verify", run]):
+            self.cli(*refused, code=2)
+        # A cited file that changed after the seal, then a sealed report that changed: no recommendation.
+        (self.app/"values.yaml").write_text("ready: maybe\n")
+        self.assertEqual(self.cli("status", run)["existing"][0]["current"], False)
+        self.assertIn("Do not rely on it", self.cli("status", run)["next"])
+        (self.app/"values.yaml").write_text("ready: false\n")
+        self.assertEqual(self.cli("status", run)["existing"][0]["current"], True)
+        report=Path(out["report"])
+        sealed=report.read_text()
+        report.write_text(sealed+"edited\n")
+        self.assertEqual([self.cli("status", run)["existing"][0]["current"], "Do not rely" in
+                          self.cli("status", run)["next"]], [None, True])
+        report.write_text(sealed)
+        stopped=self.cli("stop", run)
+        self.assertEqual([stopped["phase"], stopped["verdict"], stopped["result"]], ["stopped", None, None])
+        self.assertIn("Nothing is accepted", stopped["next"])
+        self.assertEqual([self.events(), (self.app/"values.yaml").read_text(), (self.app/".shogun").exists()],
+                         [["shinobi"], "ready: false\n", False])
+        retro=self.cli("retro", run)
+        self.assertEqual([retro[k] for k in ("outcome", "accepted", "reuse_offered", "units")],
+                         ["stopped", False, True, 1])
+        self.assertEqual(retro["counts"]["stops"], 1)
+        self.assertIn("Run "+run+": stopped. Verdict: none.", self.cli("retro", run, "--text"))
+        for refused in (["approve", run, "key"], ["implement", run], ["verify", run], ["stop", run]):
+            self.cli(*refused, code=2)
+        self.assertEqual([self.cli("resume", run)["phase"], self.events()], ["stopped", ["shinobi"]])
+        self.assertEqual(self.cli("rate", run, task='{"rating": 5}')["recorded"], ["shinobi"])
+        # A new message reopens the run. The new brief waits once more, and `resume` plans anyway.
+        again=self.cli("clarify", run, task="Staging only.")
+        self.assertEqual([again["phase"], self.events()], ["researched", ["shinobi", "shinobi"]])
+        plan=self.cli("resume", run)
+        self.assertEqual([plan["phase"], plan["existing"][0]["no_change"]], ["awaiting_approval", True])
+        self.assertIn("approve "+run, plan["next"])
+        self.assertEqual(self.cli("stop", run)["phase"], "stopped")
+        self.assertEqual(self.cli("retro", run)["counts"]["stops"], 2)
+        self.assertNotIn("work", self.events())
+
+    def test_reuse_then_delivery(self):
+        # The same brief, and a user who wants the change anyway: the usual approval and delivery, then no stop.
+        self.env["REUSE"]="1"
+        run=self.cli("plan", task="Enable readiness")["id"]
+        out=self.cli("resume", run)
+        self.cli("approve", run, out["approval_key"])
+        self.assertEqual(self.cli("implement", run)["phase"], "done")
+        self.cli("stop", run, code=2)
+        retro=self.cli("retro", run)
+        self.assertEqual([retro["outcome"], retro["counts"]["stops"], retro["reuse_offered"]], ["accepted", 0, True])
+
+    def test_reuse_after_implementation(self):
+        # The run has built, a new message restarts research, and the new brief says that nothing needs to change.
+        # Its edits are still there: no pause, no offer to stop and no word that nothing was changed.
+        self.env["REUSE"]="1"
+        run=self.cli("run", task="Enable readiness")["id"]
+        out=self.cli("resume", run)
+        self.assertTrue(out["can_stop"])
+        self.cli("approve", run, out["approval_key"])
+        (self.tmp/"verdict").write_text("REQUIREMENT_CONFLICT")
+        self.assertEqual(self.cli("implement", run, code=2)["phase"], "needs_input")
+        self.assertEqual((self.app/"values.yaml").read_text(), "ready: true\n")
+        out=self.cli("clarify", run, task="Staging only.")
+        self.assertEqual([out["phase"], out["can_stop"], out["existing"][0]["no_change"]],
+                         ["awaiting_approval", False, True])
+        self.assertIn("has already built", out["next"])
+        self.assertNotIn("stop "+run, out["next"])
+        self.assertIn("before any implementation", self.cli("stop", run, code=2))
+
+    def test_old_brief(self):
+        # A brief without `coverage` and a run of 1.4.0: nothing to show, and the run goes on as before.
+        self.env.update(OLD="1", REUSE="1")
+        run, key=self.plan()
+        folder=Path(self.cli("status", run)["run_dir"])
+        state=json.loads((folder/"state.json").read_text())
+        self.assertIsNone(state.pop("reuse"))
+        (folder/"state.json").write_text(json.dumps(state))
+        receipt=json.loads((folder/"call-0.json").read_text())
+        del receipt["graph"], receipt["data"]["reuse"]
+        (folder/"call-0.json").write_text(json.dumps(receipt))
+        self.assertEqual([self.cli("status", run)["existing"], self.cli("retro", run)["attempts"][0]["graph"]],
+                         [[], None])
+        self.cli("approve", run, key)
+        out=self.cli("implement", run)
+        self.assertEqual([out["phase"], out["existing"], self.cli("retro", run)["reuse_offered"]],
+                         ["done", [], False])
+
+    def test_graph(self):
+        self.shop()
+        row=self.cli("research", "--local", task="Round cash to 10 cents in settle. Who gets the amount?")
+        run=row["id"]
+        cited, asked, runs=self.cited(run)
+        # The tool answered from Shinobi's graph, the brief cites the caller, and only the sealed run is left.
+        self.assertEqual([self.events(), asked, len(runs)], [["shinobi", "graph ok"],
+                                                             [{"questions": 1, "answered": 1}], 1])
+        self.assertLessEqual({"shop/pricing.py:1", "shop/refunds.py:5"}, cited)
+        self.assertIn("Graph: 1 questions, 1 answered, in 1 research calls with the tool.",
+                      self.cli("retro", run, "--text"))
+        self.assertTrue(self.cli("doctor", "--local")["graph"])
+        # No graph text reaches the plan's inputs or Kagami's blind turn: the double checks the prompt.
+        out=self.cli("resume", run)
+        self.cli("approve", run, out["approval_key"])
+        self.assertEqual(self.cli("implement", run)["phase"], "done")
+        self.assertEqual(self.events().count("blind"), 1)
+        plan=Path(out["plan"])
+        self.assertFalse([path.name for path in (plan/"task.md", plan/"context.md")
+                          if "graph" in path.read_text().lower()])
+
+    def test_graph_off(self):
+        self.shop()
+        self.env["SHINOBI_GRAPH"]="off"
+        row=self.cli("research", "--local", task="Round cash to 10 cents in settle. Who gets the amount?")
+        cited, asked, runs=self.cited(row["id"])
+        self.assertEqual([self.events(), asked, len(runs)], [["shinobi"], [None], 1])
+        self.assertLessEqual({"shop/pricing.py:1", "shop/refunds.py:5"}, cited)
+        self.assertFalse(self.cli("doctor", "--local")["graph"])
+        self.assertFalse((Path(row["run_dir"])/"graph.jsonl").exists())
+        # Claude Code loads no tool server in safe mode, so Hakke does not announce the tool there.
+        self.env.update(SHINOBI_GRAPH="on", CLAUDE_CODE_SAFE_MODE="1")
+        self.assertFalse(self.cli("doctor", "--local")["graph"])
+        row=self.cli("research", "--local", task="Who gets the amount?")
+        self.assertEqual([self.events()[1:], self.cited(row["id"])[1]], [["shinobi"], [None]])
+
+    def test_graph_fails(self):
+        self.shop()
+        self.env["BREAK_GRAPH"]="1"
+        # The tool cannot start Shinobi: the answer says so and the ordinary search finds the caller. The run goes
+        # through approval, delivery and Kagami's blind turn, whose prompt the double checks.
+        run, key=self.plan("--local")
+        cited, asked, runs=self.cited(run)
+        self.assertEqual([self.events()[:2], asked], [["shinobi", "graph unavailable"],
+                                                      [{"questions": 1, "answered": 0}]])
+        self.assertLessEqual({"shop/pricing.py:1", "shop/refunds.py:5"}, cited)
+        self.cli("approve", run, key)
+        self.assertEqual([self.cli("implement", run)["phase"], self.events().count("blind")], ["done", 1])
+
+    def test_graph_fails_then_off(self):
+        self.shop()
+        self.env.update(BREAK_GRAPH="1", STALE="1")
+        # The tool fails and the brief is refused for another reason, a line that changed after it was read.
+        row=self.cli("run", "--local", task="Round cash to 10 cents in settle. Who gets the amount?", code=2)
+        self.assertIn("excerpt L1", row["reason"])
+        self.assertEqual(self.events(), ["shinobi", "graph unavailable"])
+        # The same run goes on with the graph switched off.
+        del self.env["STALE"]
+        self.env["SHINOBI_GRAPH"]="off"
+        out=self.cli("resume", row["id"], "--retry")
+        cited, asked, runs=self.cited(row["id"])
+        self.assertEqual([out["phase"], asked], ["awaiting_approval", [{"questions": 1, "answered": 0}, None]])
+        self.assertEqual(self.events()[2:4], ["shinobi", "rejection: "+row["reason"]])
+        self.assertLessEqual({"shop/pricing.py:1", "shop/refunds.py:5"}, cited)
+
+    def test_graph_changed_line(self):
+        self.shop()
+        self.env["STALE"]="1"
+        # A line changed between the answer and the pin: the brief is refused and the retry asks again.
+        row=self.cli("run", "--local", task="Round cash to 10 cents in settle. Who gets the amount?", code=2)
+        self.assertIn("excerpt L1", row["reason"])
+        del self.env["STALE"]
+        self.assertEqual(self.cli("resume", row["id"], "--retry")["phase"], "awaiting_approval")
+        cited, asked, runs=self.cited(row["id"])
+        # Two Shinobi runs are left, the refused brief and the sealed one, and no probe of the tool.
+        self.assertEqual([asked, len(runs)], [[{"questions": 1, "answered": 1}]*2, 2])
+        self.assertEqual(self.events()[:5], ["shinobi", "graph ok", "shinobi", "rejection: "+row["reason"],
+                                             "graph ok"])
+        self.assertIn("shop/refunds.py:5", cited)
 
     def test_memory(self):
         # The operator's own terminal with Omokage's Python active. Kurama gets neither the key nor the store.

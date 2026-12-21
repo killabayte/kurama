@@ -15,11 +15,13 @@ Run `python3 "${CLAUDE_SKILL_DIR}/run.py" COMMAND` in the primary Git worktree. 
 
 Collect the request and relevant user corrections in order. Leave out assistant guesses. Ask for missing essentials. Redact secrets first. Send a JSON array of user messages on stdin to `run --turns` using a quoted heredoc with a delimiter absent from the data. Never interpolate user text into commands.
 
-Add `--repo PATH` for each additional authorized worktree. Respect requested `--max-calls` and `--max-repairs`. Use `--local` for local research only. `research` stops after the brief. `plan` and `run` stop at approval.
+Add `--repo PATH` for each additional authorized worktree. Respect requested `--max-calls` and `--max-repairs`. Use `--local` for local research only. `research` stops after the brief. `plan` and `run` stop at approval, or once at `researched` when the brief says that an existing option needs no change.
 
 Add `--memory FILE` only for each Omokage packet file the user names. Never open, create or edit a packet. Never run Omokage. Never ask for a passphrase or a key.
 
 ## 2. Wait for approval
+
+When a reply holds `existing` with `no_change` true, at `researched` or `awaiting_approval`, start with that option: its claim, its limits, its check and where it is defined. Recommend it only when `current` is true. Otherwise say that its sources changed or could not be checked, and that nobody should rely on it before a new check. If `can_stop` is true, say that this run changed nothing and ask whether to stop here or to go on. To stop, use `stop ID`. To go on from `researched`, use `resume ID`, which plans a change. At `awaiting_approval` the plan exists: offer it for approval. If `can_stop` is false, the run has already built: say that its earlier edits remain, and do not offer `stop`. A stopped run is never accepted work.
 
 At `awaiting_approval`, read the brief and plan. Summarize scope, stages, assumptions, risks and checks. Show the run ID and plan path. Stop for a fresh explicit decision on that plan.
 
@@ -31,4 +33,4 @@ Use `list`, `status ID` and `budget ID` for inspection. `retro ID --text` shows 
 
 Only `done` with `PASS` means acceptance at the recorded snapshot. Read the result and give a short summary with the evidence, remaining limits and next step.
 
-After `done`, or when the user gives up a run that has a `report`, ask for a rating from 1 to 5 and the one change that would raise it by a point. Send `{"rating": N, "change": "..."}` in English on stdin to `rate ID`.
+After `done`, after `stop ID`, or when the user gives up a run that has a `report`, ask for a rating from 1 to 5 and the one change that would raise it by a point. Send `{"rating": N, "change": "..."}` in English on stdin to `rate ID`.

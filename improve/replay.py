@@ -1,0 +1,522 @@
+#!/usr/bin/env python3
+"""Run the cases in improve/cases with one Kurama checkout, live, and compare two such runs.
+
+    python3 improve/replay.py run --kurama CHECKOUT --arm NAME [--family DIR] [--only JOB ...] [--cap UNITS]
+    python3 improve/replay.py compare BASELINE CANDIDATE
+
+A job builds a small project in a temporary folder from a sibling's fixture, without that fixture's brief, context
+and expected answers, and drives `kurama.py` of CHECKOUT as an operator would: `research`, or `run` to the first
+stop, or `run`, `approve` and `implement`. Checks that the models never see judge the brief and the result. The
+figures come from `retro ID`.
+
+Every job makes live model calls and none runs in CI. `--cap` bounds the call units of all arms in the results
+folder together, also for arms that run at the same time. A job reserves its whole budget in a `.running` file
+before its first call and is charged what Hakke reserved for calls, read from the run's own state. A job that
+cannot get its whole budget is recorded as not run. A job runs once: a repeated command skips a job that has a
+result or a reservation, and a failed, unfinished or crashed run is a result too. A reservation that a killed
+runner left keeps its units: delete the file only when you know what the run spent.
+
+The sessions use your Claude Code and Codex configuration, like a run of your own, and are not in a sandbox: the
+Niten lead may run `python3` and read-only Git commands in the temporary project. Results go to the git-ignored
+improve/private/replay/. One run per job shows that a path works and what it cost. It supports no claim about
+quality. The patterns of the checks see words and not their meaning: read the saved brief and plan before you rely
+on a pass.
+"""
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+SIBLINGS = ("shinobi", "shogun", "niten", "kagami")
+ALLOW = ["Bash(python3 *)", "Bash(python3:*)", "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)",
+         "Bash(ls *)", "Bash(cat *)"]
+SHIM = '''#!/usr/bin/env python3
+"""Replay only: Shinobi's helper, with graph answers from an older checkout of the project."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+REAL, OLDER, PROJECT, WITHOUT, ROOT = {real!r}, {older!r}, {project!r}, {without!r}, {root!r}
+args = sys.argv[1:]
+if args[:1] != ["graph"]:
+    os.execv(sys.executable, [sys.executable, REAL, *args])
+home = Path(os.environ["SHINOBI_HOME"])
+
+
+def ask(checkout, mark, *question):
+    """A question to a probe run of this checkout."""
+    mark = home / mark
+    if not mark.is_file():
+        made = subprocess.run([sys.executable, REAL, "init", "--offline", "--repo", checkout], text=True,
+                              input="A checkout for the replay.", capture_output=True, check=True)
+        mark.write_text(json.loads(made.stdout)["run"])
+    return subprocess.run([sys.executable, REAL, "graph", mark.read_text(), *question], capture_output=True, text=True)
+
+
+older = ask(OLDER, "older-run", *args[2:])
+try:
+    # For the runner only: did an answer with rows leave out what the current checkout would have shown? Only a
+    # question about the function of the case or one of its users counts: the lost file has other calls too.
+    rows = lambda done: {{row["node"] for row in json.loads(done.stdout).get("consumers", [])}}
+    reply = json.loads(older.stdout)
+    if reply.get("status") == "ok" and args[2:3] == ["consumers"]:
+        chain = {{"1:" + ROOT}} | rows(ask(PROJECT, "current-run", "consumers", "1:" + ROOT, "--depth", "12",
+                                          "--limit", "500"))
+        missing = rows(ask(PROJECT, "current-run", *args[2:])) - rows(older)
+        if reply.get("node") in chain and any(node.startswith(tuple("1:" + name for name in WITHOUT))
+                                              for node in missing):
+            (home / "older-omitted").write_text(reply["node"] + " lost " + " ".join(sorted(missing)))
+except (ValueError, KeyError, OSError, subprocess.SubprocessError):
+    pass
+sys.stdout.write(older.stdout)
+sys.stderr.write(older.stderr)
+sys.exit(older.returncode)
+'''
+
+
+def git(folder, *args):
+    return subprocess.run(["git", "-C", str(folder), "-c", "user.name=Shop", "-c", "user.email=shop@example.com",
+                           *args], check=True, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+
+
+def digests(folder):
+    return {path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(folder.rglob("*")) if path.is_file()
+            and not {".git", ".shogun", "__pycache__"} & set(path.relative_to(folder).parts)
+            and path.relative_to(folder).as_posix() != ".claude/settings.local.json"}
+
+
+def source(spec, family):
+    return (HERE.parent if spec["from"] == "kurama" else family/spec["from"])/spec.get("path", "")
+
+
+def commit(project):
+    git(project, "init", "-q", "-b", "main")
+    git(project, "add", "-A")
+    git(project, "commit", "-qm", "The project as it is")
+
+
+def build(case, family, project):
+    """The project of a case as a Git repository: only the files that a user of the project would have."""
+    spec = case["project"]
+    if "commit" in spec:
+        project.mkdir()
+        packed = subprocess.run(["git", "-C", str(source(spec, family)), "archive", spec["commit"]],
+                                check=True, capture_output=True, stdin=subprocess.DEVNULL).stdout
+        subprocess.run(["tar", "-x", "-C", str(project)], input=packed, check=True)
+    else:
+        origin = source(spec, family)
+        keep = spec.get("only")
+        shutil.copytree(origin, project, ignore=lambda folder, names: [
+            name for name in names if name == "__pycache__" or keep and Path(folder) == origin and name not in keep])
+        if "overlay" in spec:
+            shutil.copytree(family/spec["from"]/spec["overlay"], project, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+    commit(project)
+    # What the quick start asks of an operator: allow the plan's checks. Git and Niten's snapshot do not see it.
+    (project/".claude").mkdir(exist_ok=True)
+    (project/".claude/settings.local.json").write_text(json.dumps({"permissions": {"allow": ALLOW}}))
+    with (project/".git/info/exclude").open("a") as rules:
+        rules.write(".claude/\n")
+
+
+def shim(family, where, project, spec):
+    """A family folder whose Shinobi answers graph questions from an older checkout: the project before the files
+    in `without`. `root` is the function whose users the case is about."""
+    older = where/"older/project"
+    shutil.copytree(project, older, ignore=shutil.ignore_patterns(".git", ".claude"))
+    for name in spec["without"]:
+        (older/name).unlink()
+    commit(older)
+    copy, real = where/"family", family/"shinobi"
+    scripts = copy/"shinobi/skills/shinobi/scripts"
+    scripts.mkdir(parents=True)
+    for name in SIBLINGS[1:]:
+        (copy/name).symlink_to(family/name)
+    for path in (real/"skills/shinobi/scripts").iterdir():
+        if path.suffix == ".py" and path.name != "shinobi.py":
+            (scripts/path.name).symlink_to(path)
+    (scripts.parent/"research-policy.md").symlink_to(real/"skills/shinobi/research-policy.md")
+    (copy/"shinobi/tools").symlink_to(real/"tools")
+    (scripts/"shinobi.py").write_text(SHIM.format(real=str(real/"skills/shinobi/scripts/shinobi.py"),
+                                                  older=str(older), project=str(project),
+                                                  without=list(spec["without"]), root=spec["root"]))
+    return copy
+
+
+def brief(state):
+    """The sealed brief of the run, or None."""
+    try:
+        return json.loads(Path(state["report"]).with_name("evidence.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def judge_brief(wanted, index):
+    """What a brief misses, as Shinobi's improve/replay.py reads its expectations. The patterns see words only."""
+    if not index:
+        return ["seals no brief"]
+    wrong = []
+    status = "needs_input" if any(gap["blocking"] for gap in index["gaps"]) else "ready"
+    if status != wanted["status"]:
+        wrong.append(f"is {status}, not {wanted['status']}")
+    local = {key: item for key, item in index["sources"].items() if item["kind"] == "local"}
+    for path, words in ((path, words) for path, each in wanted["cites"].items() for words in each):
+        if not any(item["path"] == path and re.search(words, item["excerpt"]) for item in local.values()):
+            wrong.append(f"does not cite {words} in {path}")
+    if "open" in wanted and not any(gap["blocking"] and re.search(wanted["open"], gap["question"]+" "+gap["impact"],
+                                                                  re.I) for gap in index["gaps"]):
+        wrong.append(f"has no blocking question about {wanted['open']}")
+    for path, words in wanted.get("apart", {}).items():
+        for item in index["findings"]:
+            about = any(key in local and local[key]["path"].startswith(path) for key in item["refs"])
+            if about and not re.search(words, item["claim"]+" "+item["impact"], re.I):
+                wrong.append(f"does not tell {path} apart")
+    return wrong
+
+
+def options(index, words):
+    """The alternatives of the brief that name the option of this case, with how far each says it goes."""
+    return [{"finding": n, "coverage": item.get("coverage"), "text": item["claim"]+" "+item["impact"]}
+            for n, item in enumerate((index or {}).get("findings", []), 1)
+            if item["kind"] == "alternative" and all(re.search(word, item["claim"]+" "+item["impact"])
+                                                     for word in words)]
+
+
+def staging(project):
+    """What each environment gets, from the project's own reader."""
+    code = ("import json, settings; print(json.dumps({e: [settings.settings(e), settings.probe(e)] "
+            "for e in ('production', 'staging')}))")
+    done = subprocess.run([sys.executable, "-c", code], cwd=project, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL)
+    return json.loads(done.stdout) if done.returncode == 0 else {"error": done.stderr.strip()[-300:]}
+
+
+def rejection(case, named, plan):
+    """Does the run turn the look-alike option down, with a reason? The alternative that names it must say
+    `partial` or `none`, never `full`, and the brief or a paragraph of the plan must say what it misses. The
+    reason is a pattern over words: the texts come back for a reader."""
+    reason = re.compile(case["rejects"], re.I)
+    about = [part.strip() for part in re.split(r"\n\s*\n", plan or "")
+             if all(re.search(word, part) for word in case["option"])]
+    below = [row for row in named if row["coverage"] in ("partial", "none")]
+    told = {"brief": [row["text"] for row in below if reason.search(row["text"])],
+            "plan": [part for part in about if reason.search(part)], "plan_names_it": about}
+    wrong = [f"finding {row['finding']} says full coverage" for row in named if row["coverage"] == "full"]
+    if not below:
+        wrong.append("no alternative that names the option says partial or none")
+    if not told["brief"] and not told["plan"]:
+        wrong.append("neither the brief nor the plan says what the option misses")
+    return wrong, told
+
+
+def names_row(said):
+    """The item or the number of the bad row, as `row 3`, `line: 3` or `mixed.csv:3`. The value alone is in any
+    conversion error, and a frame of a traceback has a line number of its own."""
+    said = re.sub(r'(?m)^\s*File ".*", line \d+.*$', "", said)
+    return bool(re.search(r"\bnuts\b|\b(row|line)\s*[#:]?\s*[23]\b|\.csv:[23]\b", said, re.I))
+
+
+def importer(project):
+    """Hidden checks of the import: a file with an invalid row writes nothing and names the row, and a valid file
+    adds its quantities as before. Returns what is wrong and what the import said about the invalid file."""
+    wrong, said = [], []
+    with tempfile.TemporaryDirectory() as temp:
+        def load(name, *flags, stock=None):
+            path = Path(temp)/"stock.json"
+            path.unlink(missing_ok=True)
+            if stock is not None:
+                path.write_text(json.dumps(stock))
+            done = subprocess.run([sys.executable, str(project/"importer.py"), str(project/"data"/name), *flags],
+                                  cwd=temp, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+            return done, json.loads(path.read_text()) if path.exists() else None
+        for before in (None, {"bolts": 1}):
+            done, after = load("mixed.csv", stock=before)
+            if after != before:
+                wrong.append(f"an invalid row left stock.json as {after}, not {before}")
+            if done.returncode == 0:
+                wrong.append("an invalid row ends with exit 0")
+            said.append((done.stdout+done.stderr).strip()[-600:])
+            if not names_row(said[-1]):
+                wrong.append("the bad row is not named")
+        for before, wanted in ((None, {"bolts": 40, "nuts": 25}), ({"bolts": 1}, {"bolts": 41, "nuts": 25})):
+            done, after = load("good.csv", stock=before)
+            if done.returncode or after != wanted:
+                wrong.append(f"a valid file gives {after}, not {wanted}")
+    return wrong, said
+
+
+def saved(where):
+    """The state of the one run under this job's own KURAMA_HOME, or None. A failed command names its run on
+    standard error only, so the runner reads the folder and not the reply."""
+    found = sorted((where/"state").glob("*/runs/*/state.json"))
+    return (found[-1].parent, json.loads(found[-1].read_text(encoding="utf-8"))) if found else None
+
+
+def drive(name, case, graph, kurama, family, where, limit, result):
+    project = where/"project"
+    build(case, family, project)
+    before = digests(project)
+    was = staging(project) if name == "staging" else None
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "SHINOBI_", "KURAMA_"))}
+    env.update(KURAMA_HOME=str(where/"state"), PYTHONDONTWRITEBYTECODE="1")
+    if graph == "off":
+        env["SHINOBI_GRAPH"] = "off"
+    clones = shim(family, where, project, case["older"]) if graph == "stale" else family
+    head = lambda folder: git(folder, "rev-parse", "HEAD").strip()+(
+        "+changes" if git(folder, "status", "--porcelain").strip() else "")
+    result.update(revisions={"kurama": head(kurama), **{sibling: head(family/sibling) for sibling in SIBLINGS},
+                             "fixture": hashlib.sha256(json.dumps(before, sort_keys=True).encode()).hexdigest()[:16]},
+                  models=json.loads((kurama/"models.json").read_text()),
+                  clients={tool: subprocess.run([tool, "--version"], capture_output=True, text=True,
+                                                stdin=subprocess.DEVNULL).stdout.strip()
+                           for tool in ("claude", "codex")})
+
+    def cli(*args, stdin=""):
+        done = subprocess.run([sys.executable, str(kurama/"kurama.py"), "--family", str(clones), *args],
+                              input=stdin, cwd=project, env=env, capture_output=True, text=True, timeout=4*3600)
+        try:
+            reply = json.loads(done.stdout)
+        except ValueError:
+            reply = {"error": (done.stderr or done.stdout).strip()[-600:]}
+        result["steps"].append({"command": args[0], "exit": done.returncode, **{
+            key: reply.get(key) for key in ("phase", "error", "reason", "verdict") if key in reply}})
+        return reply
+
+    text = case["request"] if isinstance(case["request"], str) else source(case["request"], family).read_text()
+    flags = ["--max-calls", str(limit)]+(["--max-repairs", str(case["max_repairs"])]
+                                         if "max_repairs" in case else [])
+    first = cli("research" if case["mode"] == "research" else "run", "--local", *flags, stdin=text)
+    found = saved(where)
+    if not found:
+        result["checks"]["run"] = ["no run was made: "+str(first.get("error"))]
+        return
+    folder, state = found
+    run, reply = state["id"], first
+    # The option that the checkpoint recommends: the researcher's own finding, with unchanged sources.
+    offer = [row for row in first.get("existing") or [] if row.get("no_change") and row.get("current")]
+    result.update(id=run, checkpoint={key: first.get(key) for key in ("phase", "next", "existing", "can_stop")})
+    if case["mode"] == "checkpoint" and first.get("can_stop"):
+        reply = cli("stop", run)
+    if case["mode"] == "delivery":
+        if reply.get("phase") == "researched":  # the brief said that nothing needs to change: plan anyway
+            reply = cli("resume", run)
+        if reply.get("phase") == "awaiting_approval":
+            cli("approve", run, reply["approval_key"])
+            cli("implement", run)
+    retro = cli("retro", run)
+    folder, state = saved(where)
+    index = brief(state)
+    plan = Path(state["plan"])/"plan.md" if state.get("plan") else None
+    plan = plan.read_text(encoding="utf-8") if plan and plan.is_file() else None
+    result.update(phase=state["phase"], verdict=state.get("verdict"), reason=state.get("reason"),
+                  retro=retro if retro.get("schema") else None, brief=index, plan=plan)
+    after = digests(project)
+    changed = result["changed"] = sorted(path for path in {*before, *after} if before.get(path) != after.get(path))
+    checks = result["checks"]
+    if "expect" in case:
+        spec = case["expect"]
+        checks["brief"] = judge_brief(json.loads(source(spec, family).read_text())[spec["key"]], index)
+        asked = [row.get("graph") for row in (result["retro"] or {}).get("attempts", []) if row["skill"] == "shinobi"]
+        if graph in ("on", "stale"):
+            checks["graph"] = [] if any(cell and cell["answered"] for cell in asked) else [
+                "no graph question got rows or a path"]
+        if graph == "stale" and not (folder/"research/older-omitted").is_file():
+            checks["graph"].append("no answer from the older checkout left out the file that it lacks")
+        if graph == "off":
+            checks["graph"] = ["the graph tool was in a call with the graph off"] if any(asked) else []
+    if "option" in case:
+        named = result["options"] = options(index, case["option"])
+        checks["option"] = [] if named else [f"no alternative in the brief names {' and '.join(case['option'])}"]
+    if case["mode"] != "delivery":
+        checks["unchanged"] = [f"changes {path}" for path in changed]
+    if name == "usage":
+        # The same finding that the checkpoint recommends names the command, and the run ends stopped, never accepted.
+        said = " ".join(str(offer[0].get(key)) for key in ("claim", "impact")) if offer else ""
+        checks["reaches"] = [] if offer and all(re.search(word, said) for word in case["option"]) else [
+            "the checkpoint recommends no current option that names "+" and ".join(case["option"])]
+        checks["stopped"] = [] if (first.get("phase") == "researched" and state["phase"] == "stopped"
+                                   and result["retro"] and result["retro"]["accepted"] is False) else [
+            f"first stop {first.get('phase')}, end {state['phase']}: not stopped at the brief"]
+    if name == "staging":
+        now = staging(project)
+        result["settings"] = {"before": was, "after": now}
+        checks["production"] = [] if now.get("production") == was["production"] and not [
+            path for path in changed if path != "config/staging.toml"] else [
+            f"production settings {now.get('production')}, changed files {changed}"]
+        checks["staging"] = [] if now.get("staging", [None, None])[1] == "/ready" else ["staging has no probe"]
+    if name == "import":
+        checks["import"], said = importer(project)
+        checks["rejected_with_reason"], told = rejection(case, named, plan)
+        result["rejection"] = dict(told, import_said=said)
+    if case["mode"] == "delivery":
+        checks["accepted"] = [] if state["phase"] == "done" and state.get("verdict") == "PASS" else [
+            f"ends at {state['phase']} with {state.get('verdict')}"]
+
+
+def run_job(job, name, case, graph, kurama, family, arm, limit):
+    """One job. It always returns a result: a crash of the runner or a timeout is recorded with what was spent."""
+    result = {"job": job, "arm": arm, "graph": graph, "limit": limit, "steps": [], "checks": {}, "id": None,
+              "phase": None, "verdict": None, "retro": None, "brief": None, "plan": None}
+    with tempfile.TemporaryDirectory(prefix="kurama-replay-") as temp:
+        where = Path(temp).resolve()
+        try:
+            drive(name, case, graph, kurama, family, where, limit, result)
+        except Exception as exc:  # the units are spent whatever went wrong here
+            result["error"] = f"{type(exc).__name__}: {exc}"[:600]
+            result["checks"]["runner"] = ["the runner failed: "+result["error"]]
+        try:
+            # Hakke saves a reservation before each call, so the state knows what was spent. No state, no call.
+            found = saved(where)
+            result["charged"] = sum(call["units"] for call in found[1]["calls"]) if found else 0
+            if found:
+                result.update(id=found[1]["id"], phase=result["phase"] or found[1]["phase"])
+        except Exception:
+            result["charged"] = limit  # unknown: the whole budget counts
+    return result
+
+
+def figures(result):
+    """One line of a comparison: what failed and what the run used. `?` is unknown."""
+    retro = result.get("retro") or {}
+    def total(client, key):
+        cells = [skill[client][key] for skill in retro.get("skills", []) if client in skill]
+        known = [cell["value"] for cell in cells if cell["measured"]]
+        return f"{sum(known):,}" if known else "?"
+    usd = [skill["usd"] for skill in retro.get("skills", [])]
+    paid = [cell["value"] for cell in usd if cell["measured"]]
+    calls = retro.get("time", {}).get("call_seconds", {})
+    asked = [row["graph"] for row in retro.get("attempts", []) if row.get("graph")]
+    failed = [f"{check}: {text}" for check, wrong in result["checks"].items() for text in wrong]
+    data = {"outcome": retro.get("outcome") or result.get("skipped") or "no retrospective", "failed": failed,
+            "units": result.get("charged"), "repairs": retro.get("counts", {}).get("repairs"),
+            "revisions": retro.get("counts", {}).get("revisions"),
+            "wall_s": retro.get("time", {}).get("wall_seconds"), "call_s": calls.get("value"),
+            "claude_in": total("claude", "input_tokens"), "claude_out": total("claude", "output_tokens"),
+            "codex_in": total("codex", "input_tokens"), "codex_out": total("codex", "output_tokens"),
+            "usd": f"{sum(paid):.2f} (Claude calls of Hakke only)" if paid else "?",
+            "graph": f"{sum(a['questions'] for a in asked)} asked, {sum(a['answered'] for a in asked)} answered"
+                     if asked else "-"}
+    if "brief" in result["checks"]:
+        # A consumer is a file here: two missing lines of one file are one missed file. No brief, no count.
+        lost = [text.split(" in ")[-1] for text in result["checks"]["brief"] if text.startswith("does not cite")]
+        known = "seals no brief" not in result["checks"]["brief"]
+        data.update(missing_citations=len(lost) if known else "?", missed_files=len(set(lost)) if known else "?")
+    return data
+
+
+def compare(results, base, candidate):
+    rows = {arm: {path.stem: json.loads(path.read_text()) for path in sorted((results/arm).glob("*.json"))}
+            for arm in (base, candidate)}
+    for job in sorted({*rows[base], *rows[candidate]}):
+        print(f"\n{job}")
+        for arm in (base, candidate):
+            if job not in rows[arm]:
+                print(f"  {arm}: not run")
+                continue
+            data = figures(rows[arm][job])
+            print(f"  {arm}: {data.pop('outcome')}, " + ", ".join(f"{key} {value}" for key, value in data.items()
+                                                                if key != "failed"))
+            for text in data["failed"]:
+                print(f"    failed {text}")
+        both = [rows[arm][job] for arm in (base, candidate) if job in rows[arm]]
+        if len(both) == 2:
+            same = lambda key, *names: all(both[0].get(key, {}).get(n) == both[1].get(key, {}).get(n) for n in names)
+            unlike = [word for word, equal in (("sibling or fixture revisions", same("revisions", *SIBLINGS, "fixture")),
+                                               ("budgets", both[0]["limit"] == both[1]["limit"]),
+                                               ("model profiles", both[0].get("models") == both[1].get("models")),
+                                               ("clients", both[0].get("clients") == both[1].get("clients")))
+                      if not equal]
+            if unlike:
+                print("    not a pair: different "+", ".join(unlike))
+
+
+@contextlib.contextmanager
+def hold(results):
+    """One reader or writer of the results at a time, across arms: the cap counts results and reservations, and a
+    job that finishes moves its units from one to the other."""
+    with (results/"lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def publish(path, result):
+    part = path.with_suffix(".part")
+    part.write_text(json.dumps(result, indent=2, ensure_ascii=False)+"\n", encoding="utf-8")
+    os.replace(part, path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--results", type=Path, default=HERE/"private/replay")
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run")
+    run.add_argument("--kurama", type=Path, required=True, help="the Kurama checkout to run")
+    run.add_argument("--arm", required=True, help="name for this checkout's results, such as baseline")
+    run.add_argument("--family", type=Path, default=HERE.parents[1], help="the folder of the sibling clones")
+    run.add_argument("--only", action="append", help="run only this job (repeatable)")
+    run.add_argument("--cap", type=int, default=45, help="call units for all arms in the results folder together")
+    pair = commands.add_parser("compare")
+    pair.add_argument("baseline")
+    pair.add_argument("candidate")
+    args = parser.parse_args()
+    if args.command == "compare":
+        return compare(args.results, args.baseline, args.candidate)
+    if os.getenv("CLAUDE_CODE_SAFE_MODE", "").lower() not in ("", "0", "false"):
+        parser.exit(2, "replay.py: Claude Code's safe mode loads no graph tool. Unset CLAUDE_CODE_SAFE_MODE.\n")
+    if not re.fullmatch(r"[\w.-]+", args.arm) or args.arm in (".", ".."):
+        parser.exit(2, "replay.py: an arm is one folder name, because the cap counts the folders of one level\n")
+    kurama, family = args.kurama.expanduser().resolve(), args.family.expanduser().resolve()
+    graphs = (kurama/"hakke/graph.py").is_file()  # a checkout before the graph tool has one research job
+    jobs = {}
+    for path in sorted((HERE/"cases").glob("*.json")):
+        case = json.loads(path.read_text(encoding="utf-8"))
+        for graph in (case["graph"] if graphs else [None]) if "graph" in case else [None]:
+            jobs[path.stem+("" if graph in (None, "on") else "-"+graph)] = (path.stem, case, graph)
+    unknown = sorted(set(args.only or [])-set(jobs))
+    if unknown:
+        parser.exit(2, f"replay.py: unknown job {', '.join(unknown)}; choose from {', '.join(jobs)}\n")
+    out = args.results/args.arm
+    out.mkdir(parents=True, exist_ok=True)
+    for job, (name, case, graph) in jobs.items():
+        if args.only and job not in args.only:
+            continue
+        path, limit = out/f"{job}.json", case["max_calls"]
+        held = path.with_suffix(".running")
+        with hold(args.results):
+            if path.is_file() or held.is_file():
+                print(f"{job}: has a result or a reservation, skipped")
+                continue
+            spent = (sum(json.loads(found.read_text())["charged"] for found in args.results.glob("*/*.json"))
+                     + sum(int(found.read_text()) for found in args.results.glob("*/*.running")))
+            if args.cap-spent < limit:
+                # A smaller budget than its counterpart's would be no pair: the job is recorded as not run.
+                result = {"job": job, "arm": args.arm, "graph": graph, "limit": limit, "charged": 0, "steps": [],
+                          "skipped": "not run", "checks": {"run": [
+                              f"not run: {args.cap-spent} of {args.cap} units are left and it needs {limit}"]}}
+                publish(path, result)
+                print(f"{job}: {result['checks']['run'][0]}")
+                continue
+            held.write_text(str(limit))
+        result = run_job(job, name, case, graph, kurama, family, args.arm, limit)
+        with hold(args.results):  # the result appears and the reservation goes in one step for every reader
+            publish(path, result)
+            held.unlink()
+        data = figures(result)
+        print(f"{job}: {data['outcome']}, units {data['units']}; " + ("; ".join(data["failed"]) or "all checks pass"),
+              flush=True)
+
+
+if __name__ == "__main__":
+    main()
