@@ -42,4 +42,4 @@ Exit 0 includes ordinary stops. Standalone verification exits 1 for a repair rou
 
 Never accept or replay a Kagami receipt unless Niten confirms both `version` and `result_sha256`.
 
-[CI](../.github/workflows/ci.yml) is the pin list. Exercise new pins with `make test-family` and rerun affected caller suites before moving them. The doubles test the handoffs. They cannot establish provider access or model quality.
+[CI](../.github/workflows/ci.yml) is the pin list. Exercise new pins with `make test-family` and rerun affected caller suites before moving them. [Compatibility](compatibility.md) checks one commit of all seven projects together and holds the last report. The doubles test the handoffs. They cannot establish provider access or model quality.

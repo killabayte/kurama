@@ -586,6 +586,28 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.events().count("work"), 1)
         self.assertNotIn("blind", self.events())
 
+    def test_unknown_resolution(self):
+        # A review that approves and resolves a finding that is not open is no verdict: nothing advances, Kagami is
+        # not asked, and the operator's retry repeats that review alone.
+        for scope, done in (("1", ["review-1"]), ("final", ["review-1", "review-final"])):
+            with self.subTest(scope=scope):
+                (self.app/"values.yaml").write_text("ready: false\n")
+                (self.tmp/"calls").unlink(missing_ok=True)
+                run=self.ready()
+                self.env["RESOLVE"]=scope
+                self.assertIn("STOCK-01", self.cli("implement", run, code=2))
+                out=self.cli("status", run)
+                self.assertEqual([out[k] for k in ("phase", "stage", "verdict", "result")],
+                                 ["code_review", scope, None, None])
+                self.assertEqual(self.events()[4:], done)
+                self.assertIn("Interrupted", self.cli("resume", run, code=2))
+                self.assertEqual(self.events()[4:], done)
+                del self.env["RESOLVE"]
+                self.assertEqual(self.cli("resume", run, "--retry")["phase"], "done")
+                left=["review-1", "review-final"][len(done)-1:]  # the same review again, then what was still to come
+                self.assertEqual(self.events()[4:], done+left+["blind", "inspect"])
+                self.assertEqual(self.cli("retro", run)["counts"]["retries"], 1)
+
     def test_committed_final_receipt_recovery(self):
         run=self.ready("--max-calls", "6")
         self.cli("resume", run, code=2)
