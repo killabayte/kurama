@@ -139,8 +139,10 @@ else:
             event("review-"+item["reviewing"])
             assert Path(item["changes"]).exists()
             data["decision"]=os.getenv("DECISION", "approve")
-            if item["reviewing"] == os.getenv("RESOLVE"):  # approves, and resolves a finding that is not open
-                data["resolved"]=[dict(id="STOCK-01", reason="Verified fix")]
+            ghost=fixture/"resolve"  # once: the final review resolves a finding that is not open
+            if item["reviewing"] == "final" and ghost.exists():
+                data["resolved"]=[dict(id=ghost.read_text(), reason="Verified")]
+                ghost.unlink()
         else:
             event("review-plan")
     else:
