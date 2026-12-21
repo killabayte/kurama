@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -19,6 +20,16 @@ PATHS = {
     "policy": "shinobi/skills/shinobi/research-policy.md",
 }
 GRAPH = "shinobi/skills/shinobi/scripts/graph.py"  # Optional: a Shinobi that answers `graph RUN ...`.
+# The two refusals of Shinobi's `read` that name a file no brief may cite as a local source. Each is the whole
+# sentence at the end of the helper's message, so a path that holds the words is no match.
+SCREENED = re.compile(r"shinobi: .+ (?:holds a possible credential\. Cite it as internal evidence \(I1\) by "
+                      r"path and line, without the value\.|matches a private path rule\. Cite it as internal "
+                      r"evidence \(I1\) by path and line, without the value, or ask the user\.)$")
+
+
+class Refused(Stop):
+    """Shinobi's `read` refused a cited file under its credential or private-path rule. Another citation
+    corrects the brief."""
 
 
 def tools(family):
@@ -257,7 +268,13 @@ and the reason in last_rejection.
         run = self.call("shinobi", "init", "--json", *args, stdin=encode(pairs),
                         CLAUDE_EFFORT=self.s["models"]["shinobi"]["effort"])["run"]
         for i, row in enumerate(data["local"], 1):
-            result = self.call("shinobi", "read", run, row["repo"], row["path"], row["start"], row["end"])
+            try:
+                result = self.call("shinobi", "read", run, row["repo"], row["path"], row["start"], row["end"])
+            except Stop as exc:
+                # Only here is the failed step known. Any other error of `read` stays what it was.
+                if SCREENED.search(str(exc)):
+                    raise Refused(str(exc)) from None
+                raise
             if result[f"L{i}"]["excerpt"].split() != row["excerpt"].split():
                 raise Stop(f"Shinobi excerpt L{i} differs from the research. Read it again.")
         sources = {s["id"]:{k:v for k, v in s.items() if k != "id" and (k != "quote" or v)} for s in data["external"]}

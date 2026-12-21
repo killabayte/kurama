@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from hakke.cli import main
+from hakke.clients import SCREENED, Refused
 from hakke.engine import Engine, binding, nonce, report, spent
 from hakke.store import ROOT, Stop, create, load, locked, now, packets, read, stages, validate
 
@@ -223,6 +224,81 @@ class Protocol(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(Stop, "before any implementation"):
                         engine.stop()
+
+    def test_refused_citation(self):
+        said = "python3 exited 2. shinobi: a.py holds a possible credential. Cite it as internal evidence (I1) by "
+        tail = "path and line, without the value."
+        self.assertTrue(SCREENED.search(said+tail))
+        self.assertTrue(SCREENED.search("python3 exited 2. shinobi: .env matches a private path rule. Cite it as "
+                                        "internal evidence (I1) by "+tail[:-1]+", or ask the user."))
+        # Not a path that holds the words, another refusal of `read`, or the sentence of another helper.
+        for other in (said+tail+" is not a tracked file of this repository", said+tail.replace("value", "values"),
+                      "python3 exited 2. shinobi: a.bin is binary or larger than 2 MiB",
+                      "python3 exited 2. shinobi: Run not found", said.replace("shinobi", "shogun")+tail):
+            self.assertIsNone(SCREENED.search(other), other)
+
+        class Client:
+            """A researcher and a helper whose `read` answers in turn: an error to raise, or a sealed brief."""
+            def __init__(self, *replies):
+                self.replies, self.asked = list(replies), 0
+
+            def exa(self):
+                pass
+
+            def hide(self, data):
+                return data
+
+            def research(self):
+                self.asked += 1
+                if self.replies[0] == "dies":
+                    raise Stop(self.replies.pop(0))
+                return {"data": {"blocked": "", "findings": []}}
+
+            def seal(self, data):
+                reply = self.replies.pop(0)
+                if isinstance(reply, Exception):
+                    raise reply
+                return "shinobi-run", {"report": "report.md", "status": "ready"}
+
+        def run(client, folder=None):
+            path, state = load(self.repo, (folder or self.folder).name)
+            engine = Engine(path, state, client)
+            try:
+                engine.drive(until_research=True)
+            except Stop as exc:
+                return engine, str(exc)
+            return engine, None
+
+        refusal, notes = Refused(said+tail), lambda s: [event[2] for event in s["events"]]
+        # The process died between the receipt of the first call and its step. The receipt is used once, the
+        # refusal is recorded before the next call, and only that call is made.
+        self.engine().model("shinobi", lambda: {"data": {"blocked": "", "findings": []}})
+        client = Client(refusal, "sealed")
+        s = run(client)[0].s
+        self.assertEqual([client.asked, s["phase"], len(s["calls"]), s["repairs"], s["corrected"], s["last_rejection"]],
+                         [1, "researched", 2, 1, False, None])
+        self.assertEqual(notes(s)[-4:], ["reserved shinobi", "citation refused", "reserved shinobi",
+                                         "evidence sealed"])
+        # The automatic call dies. The saved state already holds the spent allowance, so neither the operator's
+        # retry nor a reload buys another: the next refusal waits.
+        folder = create([self.repo], ROOT.parent, self.cfg, ["Example"], 8, 2, False)
+        client = Client(refusal, "dies", refusal)
+        engine, error = run(client, folder)
+        self.assertEqual([error, engine.s["phase"], engine.s["pending"], engine.s["corrected"]],
+                         ["dies", "research", 1, True])
+        engine = Engine(*load(self.repo, folder.name), client)
+        engine.retry()
+        engine.drive(until_research=True)
+        s = load(self.repo, folder.name)[1]
+        self.assertEqual([client.asked, s["phase"], s["retry"], len(s["calls"]), s["repairs"]],
+                         [3, "needs_input", "research", 3, 1])
+        self.assertEqual([call["status"] for call in s["calls"]], ["recorded", "interrupted", "recorded"])
+        # A state that an earlier release saved has no `corrected`: it reads as not yet used.
+        folder = create([self.repo], ROOT.parent, self.cfg, ["Example"], 8, 2, False)
+        self.assertNotIn("corrected", load(self.repo, folder.name)[1])
+        client = Client(refusal, refusal)
+        s = run(client, folder)[0].s
+        self.assertEqual([client.asked, s["phase"], s["reason"]], [2, "needs_input", "Evidence rejected. "+said+tail])
 
     def test_graph_tool(self):
         from hakke.graph import Graph, reply

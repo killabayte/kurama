@@ -1,3 +1,9 @@
+# Kurama 1.5.1 · 2026-12-21
+
+- When Shinobi refuses a cited file because it holds a possible credential or has a private name, Kurama researches once more by itself and gives the researcher the reason. Before, the run paused at `needs_input` with a reason that only `resume ID --retry` could act on. The standalone Shinobi skill corrects such a citation in its own session. The automatic call happens once until a brief is ready. It costs one call unit and one of the `--max-repairs`, and `--max-repairs 0` switches it off. A second refusal and every other rejection pause as before.
+- `retro` counts automatic correction decisions as `corrections`, separately from the operator's `retries`. The call itself counts when Hakke reserves it.
+- Runs and approval keys of 1.5.0 work unchanged.
+
 # Kurama 1.5.0 · 2026-12-21
 
 - Every reply of a run command has `existing`: the existing options that the brief found, each with how far it meets the request, its limits, its check and whether its sources are unchanged since the brief. See [the fields](integration.md#caller-contract).

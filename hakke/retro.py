@@ -13,7 +13,10 @@ OPERATOR = ("user approved", "scope changed", "operator requested retry", "opera
 COUNTS = {"repairs": ("IMPLEMENTATION_DEFECT",), "replans": ("PLAN_DEFECT",), "research_returns": ("RESEARCH_GAP",),
           "revisions": ("Shogun revision", "Niten revision"), "pauses": ("paused",),
           "clarifications": OPERATOR[1:2], "retries": OPERATOR[2:4], "extensions": OPERATOR[4:5],
-          "rechecks": OPERATOR[5:], "stops": ("user stopped",)}
+          "rechecks": OPERATOR[5:], "stops": ("user stopped",),
+          # A saved decision to research again by itself after Shinobi refused a cited file. Hakke records it
+          # before it reserves the call, so a failed preflight can leave one without a call.
+          "corrections": ("citation refused",)}
 
 
 def number(value):
