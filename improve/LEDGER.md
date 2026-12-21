@@ -100,3 +100,17 @@ So the first acceptance point of the issue is shown live, once. One run supports
 Review: gpt-6.3-astra at `xhigh`, read-only, with the stopping rule set in the design round: that round, one code round, one live run of at most 4 units, and the records without a further round. The design round chose the automatic call over the runner change and narrowed it to the two screening refusals, once, inside the limits, recorded before the next call. The code round accepted the code and blocked one statement: `corrections` counts the saved decision, which a failed preflight can leave without a call.
 
 Limits: the two refusals are known by their sentence, so a changed sentence in Shinobi ends the automatic call until Kurama follows. The researcher still cannot check a citation before it returns (R33). Next check: as in R33.
+
+## A rejected review reply and the operator's retry · 2026-12-21 (candidate)
+
+Base 3f3776c, outside a cycle. Niten issue #13 and R32. No private run read beyond the saved summary of the matrix run that R32 names. No paid call.
+
+Cause: one delivery of the live matrix ended at Niten's final review, because the reply resolved a finding that was not open. Niten applied nothing of it, as it must. The run could have gone on: the review was the only thing to repeat, and 3 of its 9 units were left. No test walked that path. The reviewer double always returned an empty list of resolved findings.
+
+Change: tests only. The reviewer double resolves, once and at the final review, the ID that the file `resolve` names. `test_rejected_final_review` starts a one-stage delivery with 6 units. `implement` stops with exit code 2 and the whole message of Niten's helper. `resume` says that the call was interrupted. `resume --retry` stops at the budget and asks no reviewer. `resume --extend 1` repeats the final review, which is applied, and stops at the budget before Kagami. `resume --extend 2` ends `done` with `PASS` at 9 units. The implementation ran once, the stage review once, the final review twice and Kagami once. The first reservation of the final review is `interrupted`, the second `recorded`, and `retro` counts one retry. Hakke's engine is unchanged.
+
+Proof: the test passes with Niten a037aef, which CI pins, and with the Niten change of its issue #13, where the message also says that the attempt recorded no approval and changed no open findings, and that the review can be repeated. `make test`: 57 tests, 42 skipped without the family. `make test-family` with the sibling clones at their current main, Niten at a037aef: 57 tests, 1 skipped, the memory test, which needs an Omokage checkout that this machine does not have. Niten's `make test-callers` with its change and this test: 57 tests, the same skip.
+
+Review: gpt-6.3-astra at `xhigh`, read-only, in the rounds of Niten issue #13: one design round, which corrected the budget arithmetic of this test, and one code round, which accepted the test, kept the CI pin and corrected one statement in these records. A second round read the records.
+
+Limits: the test covers the final review of a one-stage plan. A stage review takes the same path through `model` and `retry`. Hakke still shows a rejected reply as an interrupted call: its `status` does not keep the helper's message. An operator who lost the output of the stopped command finds the reply that was not applied beside the log that Niten's `progress` names. Next check: as in R32.

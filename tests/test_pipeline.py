@@ -604,6 +604,30 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.events().count("review-final"), 1)
         self.assertEqual(row["reserved_calls"], 8)
 
+    def test_rejected_final_review(self):
+        """Niten applies nothing of a reply that resolves a finding which is not open, and says so. The
+        operator's retry repeats that review and nothing else, inside the budget."""
+        run=self.ready("--max-calls", "6")
+        (self.tmp/"resolve").write_text("STOCK-01")
+        said=self.cli("implement", run, code=2)
+        self.assertIn("exited 2. niten: ", said)  # the helper's message arrived whole
+        self.assertIn("STOCK-01", said)
+        self.assertEqual([self.cli("status", run)[k] for k in ("phase", "stage", "reserved_calls")],
+                         ["code_review", "final", 6])
+        self.assertIn("Interrupted", self.cli("resume", run, code=2))
+        self.assertIn("budget", self.cli("resume", run, "--retry", code=2))
+        self.assertEqual(self.events().count("review-final"), 1)
+        self.assertIn("budget", self.cli("resume", run, "--extend", "1", code=2))
+        self.assertEqual(self.events().count("review-final"), 2)
+        self.assertNotIn("blind", self.events())
+        row=self.cli("resume", run, "--extend", "2")
+        self.assertEqual([row["phase"], row["verdict"], row["reserved_calls"]], ["done", "PASS", 9])
+        self.assertEqual([self.events().count(name) for name in ("work", "review-1", "review-final", "blind", "inspect")],
+                         [1, 1, 2, 1, 1])
+        self.assertEqual([call["status"] for call in self.cli("budget", run)["attempts"]
+                          if call["role"] == "niten.review.final"], ["interrupted", "recorded"])
+        self.assertEqual(self.cli("retro", run)["counts"]["retries"], 1)
+
     def test_secret_preflight(self):
         self.assertIn("credential", self.cli("run", task="password=exampleDummy0000", code=2))
         self.assertEqual(self.cli("list"), [])
