@@ -6,11 +6,11 @@
 
 Give Kurama a DevOps task in Claude Code or the terminal. It gathers evidence, prepares a plan for your approval and coordinates the work through independent acceptance. Nine skills describe the roadmap. This release covers the six engineering projects, including Kurama, and optional project memory from Omokage.
 
-[Interactive guide](https://killabayte.github.io/kurama/#walkthrough) · [Offline guide](https://github.com/killabayte/kurama/archive/refs/heads/gh-pages.zip) · [Quick start](#quick-start) · [Settings](#settings) · [Recovery](docs/design.md) · [Integration](docs/integration.md)
+[Interactive guide](https://killabayte.github.io/kurama/#walkthrough) · [Offline guide](https://github.com/killabayte/kurama/archive/refs/heads/gh-pages.zip) · [Quick start](#quick-start) · [Settings](#settings) · [Recovery](docs/design.md) · [Integration](docs/integration.md) · [Upgrade](docs/upgrade.md)
 
 ## Quick start
 
-Use macOS or Linux, Git, Python 3.9+ and signed-in Claude Code and Codex clients. Keep the trusted clones together, outside the projects you change. Delivery needs five: Shinobi, Shogun, Niten, Kagami and Kurama. Tengu, the periodic review, is optional. So is [Omokage](#project-memory), which you clone only for project memory. From an empty folder run
+Use macOS or Linux, Git, Python 3.9+ and signed-in Claude Code and Codex clients, with Codex 0.145 or later. Keep the trusted clones together, outside the projects you change. Delivery needs five: Shinobi, Shogun, Niten, Kagami and Kurama. Tengu, the periodic review, is optional. So is [Omokage](#project-memory), which you clone only for project memory. From an empty folder run
 
 ```sh
 for project in shinobi shogun niten kagami tengu kurama; do
