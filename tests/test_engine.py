@@ -144,6 +144,113 @@ class Protocol(unittest.TestCase):
         with self.assertRaisesRegex(Stop, "fresh check"):
             engine.fresh()
 
+    def test_existing_options(self):
+        fact = dict(key="stage.probe", version=1, value="Use /ready", source="ADR-7", expires=str(date.today()))
+        body = dict(schema="omokage.context.v1", scope="p1", reader="shinobi", facts=[fact])
+        raw = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        (self.base/"packet.json").write_text(json.dumps({"payload": body, "sha256": hashlib.sha256(raw).hexdigest()}))
+        brief = self.base/"brief"
+        brief.mkdir()
+        found = [dict(kind="fact", claim="Read", impact="None", refs=["T1"]),
+                 dict(kind="alternative", claim="`tool --by worker` prints it. Use /ready too.", impact="Check: run it.",
+                      coverage="full", refs=["T1", "L2"]),
+                 dict(kind="alternative", claim="A cron entry", impact="Misses retries.", coverage="partial",
+                      refs=["T1", "W1"]), dict(kind="alternative", claim="No coverage", impact="Old", refs=["L2"])]
+        (brief/"evidence.json").write_text(json.dumps(dict(findings=found, sources={
+            "T1": {"kind": "user"}, "W1": {"kind": "web"},
+            "L2": dict(kind="local", repo=1, path="tool.py", start=3, end=9)})))
+        engine = self.engine()
+        s = engine.s
+        s.update(report=str(brief/"report.md"), research="shinobi-run", reuse=2, phase="researched")
+        def shown(stale, **kw):
+            reply = {"return_value": {"stale": stale, "revision": {"dir": "brief"}}} if stale is not None else kw
+            with patch.object(engine.c, "call", **reply) as call:
+                out = report(s, self.folder, engine.c)
+            if call.called:  # a status report must not hang on the helper
+                self.assertEqual(call.call_args.kwargs["timeout"], 60)
+            return out
+        out = shown([])
+        self.assertTrue(out["can_stop"])
+        self.assertEqual([[r[k] for k in ("finding", "coverage", "no_change", "current", "sources")]
+                          for r in out["existing"]], [[2, "full", True, True, ["1:tool.py:3-9"]],
+                                                      [3, "partial", False, True, []]])
+        self.assertIn(f"stop {s['id']}: nothing was changed and nothing is accepted", out["next"])
+        # A changed file withdraws only the option that cites it. A changed brief or no answer withdraws all.
+        self.assertEqual([r["current"] for r in shown(["L2"])["existing"]], [False, True])
+        # So does a brief that Shinobi retired or replaced, a reply that is no list and a helper that hangs.
+        for stale, kw in ((["report"], {}), (None, {"side_effect": Stop("no helper")}), (None, {"return_value": {}}),
+                          (None, {"return_value": {"stale": [], "revision": None}}),
+                          (None, {"return_value": {"stale": [], "revision": {"dir": "report-later"}}}),
+                          (None, {"return_value": {"stale": "L2", "revision": {"dir": "brief"}}}),
+                          (None, {"side_effect": subprocess.TimeoutExpired("shinobi", 60)})):
+            out = shown(stale, **kw)
+            self.assertEqual([[r["current"] for r in out["existing"]], "Do not rely on it" in out["next"]],
+                             [[None, None], True])
+        # Without the researcher's number there is no recommendation, and a number for another finding is none.
+        s["reuse"] = None
+        self.assertEqual([shown([])["next"], shown([])["existing"][0]["no_change"]], [f"resume {s['id']}", False])
+        # Fact values of the run's packets stay out of a report. A packet that cannot be read hides the text.
+        s.update(reuse=2, memory=[dict(reader="shinobi", scope="p1", versions={"stage.probe": 1},
+                                       path=str(self.base/"packet.json"), sha256=hashlib.sha256(raw).hexdigest())])
+        self.assertEqual(shown([])["existing"][0]["claim"], "`tool --by worker` prints it. [memory] too.")
+        (self.base/"packet.json").write_text("{}")
+        out = shown([])
+        self.assertEqual([sorted(set(found[1])-set(out["existing"][0])), out["existing"][0]["current"]],
+                         [["claim", "impact", "kind"], True])
+        # No brief, a brief that is no JSON and a stopped run: the report still answers.
+        (brief/"evidence.json").write_text("{")
+        self.assertEqual(shown([])["existing"], [])
+        s.update(report=None, phase="stopped")
+        self.assertIn("Nothing is accepted", report(s, self.folder)["next"])
+        # Stop needs a brief or a plan, and no implementation call. The offer in `next` follows the same rule.
+        (brief/"evidence.json").write_text(json.dumps(dict(findings=found, sources={
+            "T1": {"kind": "user"}, "W1": {"kind": "web"},
+            "L2": dict(kind="local", repo=1, path="tool.py", start=3, end=9)})))
+        s.update(memory=None, report=str(brief/"report.md"))
+        for phase, calls, ok in (("researched", [], True), ("awaiting_approval", [dict(role="shogun.draft")], True),
+                                 ("awaiting_approval", [dict(role="niten.work")], False),
+                                 ("researched", [dict(role="niten.review.1")], False), ("needs_input", [], False),
+                                 ("ready", [], False), ("done", [], False), ("stopped", [], False)):
+            s.update(phase=phase, calls=[dict(call, units=1) for call in calls], approval="key")
+            with self.subTest(phase=phase, calls=calls):
+                out = shown([])
+                self.assertEqual([out["can_stop"], f"stop {s['id']}" in out["next"]], [ok, ok])
+                if calls and not ok:
+                    self.assertIn("has already built", out["next"])
+                if ok:
+                    engine.stop()
+                    self.assertEqual([s["phase"], s["approval"], s["events"][-1][2]], ["stopped", None, "user stopped"])
+                else:
+                    with self.assertRaisesRegex(Stop, "before any implementation"):
+                        engine.stop()
+
+    def test_graph_tool(self):
+        from hakke.graph import Graph, reply
+        graph = Graph(str(self.base/"no-helper.py"), self.base/"graph.jsonl", "4", [self.repo])
+        ask = lambda **given: json.loads(reply(graph, dict(id=1, method="tools/call", params=dict(
+            name="graph", arguments=given)))["result"]["content"][0]["text"])
+        self.assertIsNone(reply(graph, dict(method="notifications/initialized")))
+        self.assertEqual(reply(graph, dict(id=1, method="initialize", params={}))["result"]["capabilities"],
+                         {"tools": {}})
+        self.assertEqual([reply(graph, dict(id=2, method="tools/list"))["result"]["tools"][0]["name"],
+                          reply(graph, dict(id=3, method="resources/list"))["error"]["code"],
+                          reply(graph, dict(id=4, method="tools/call", params={"name": "shell"}))["error"]["code"]],
+                         ["graph", -32601, -32601])
+        # A question that the tool refuses, an option in place of a name and a helper that is gone: every answer
+        # says to search as usual, and the record holds no name.
+        for given in (dict(question="consumers", node="--help"), dict(question="shell", node="settle"),
+                      dict(question="path", node="a", other="-b"), dict(node="settle"), dict(question="consumers"),
+                      dict(question="consumers", node="settle", depth="6"),
+                      dict(question="consumers", node="settle", run="x"), dict(question="consumers", node="settle")):
+            with self.subTest(given=given):
+                self.assertEqual([ask(**given)["status"], "Search with your own tools" in ask(**given)["note"]],
+                                 ["unavailable", True])
+        rows = [json.loads(line) for line in (self.base/"graph.jsonl").read_text().splitlines()]
+        self.assertEqual([len(rows), {row["call"] for row in rows}, {row["status"] for row in rows}],
+                         [16, {4}, {"unavailable"}])
+        self.assertNotIn("settle", (self.base/"graph.jsonl").read_text())
+        graph.close()  # no probe run was made: nothing to remove
+
     def test_previous_state_and_settings(self):
         from hakke.store import home
         from hakke.cli import parser

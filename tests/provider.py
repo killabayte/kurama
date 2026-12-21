@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 args = sys.argv[1:]
@@ -21,6 +22,23 @@ def event(name):
         print(name, file=f)
 
 
+def graph(node):
+    """Ask Hakke's tool as Claude Code would: start the server that --mcp-config names and talk MCP over stdio."""
+    server=json.loads(arg("--mcp-config"))["mcpServers"]["hakke"]
+    argv=[server["command"], *server["args"]]
+    if os.getenv("BREAK_GRAPH"):
+        argv[2] += ".gone"  # Shinobi's helper cannot be started
+    asks=[dict(id=1, method="initialize", params={"protocolVersion": "2025-06-18"}),
+          dict(method="notifications/initialized"), dict(id=2, method="tools/list"), dict(id=9, method="nothing"),
+          dict(id=3, method="tools/call", params=dict(name="graph", arguments=dict(question="consumers", node=node)))]
+    done=subprocess.run(argv, input="".join(json.dumps(dict(jsonrpc="2.0", **ask))+"\n" for ask in asks),
+                        text=True, capture_output=True, check=True, env={**os.environ, **server["env"]})
+    replies={row["id"]:row for row in map(json.loads, done.stdout.splitlines())}
+    assert sorted(replies) == [1, 2, 3, 9] and replies[9]["error"]["code"] == -32601
+    assert [tool["name"] for tool in replies[2]["result"]["tools"]] == ["graph"]
+    return json.loads(replies[3]["result"]["content"][0]["text"])
+
+
 if "--json-schema" in args:
     spec=json.loads(arg("--json-schema"))["properties"]
     assert arg("--model") == "claude-opus-5-5"
@@ -30,18 +48,39 @@ if "--json-schema" in args:
         event("memory "+role)
     if "english" in spec:
         event("shinobi")
+        if os.getenv("BREAK_RESEARCH"):
+            sys.exit(4)
         finding=spec["findings"]["items"]
         assert finding["properties"]["coverage"]["enum"] == ["full", "partial", "none"]
         assert "coverage" not in finding["required"]
+        assert spec["reuse"] == {"type": "integer"} and "reuse" not in json.loads(arg("--json-schema"))["required"]
         assert arg("--effort") == "xhigh" and "Bash" in arg("--disallowedTools")
-        assert "requirement" in prompt
+        assert "requirement" in prompt and "set reuse to the number" in prompt
         packet=json.loads(prompt.split("\n")[-1])
         assert ("--strict-mcp-config" in args) == packet["local_only"]
+        # The graph tool comes with its permission and its sentence, or with none of the three.
+        tool="--mcp-config" in args
+        allowed=arg("--allowedTools").split(",") if "--allowedTools" in args else []
+        assert tool == ("mcp__hakke__graph" in allowed) == ("The graph tool lists" in prompt)
+        assert not (tool and (os.getenv("SHINOBI_GRAPH") == "off" or os.getenv("CLAUDE_CODE_SAFE_MODE")))
         if packet["last_rejection"]:
             event("rejection: " + packet["last_rejection"])
         local = [dict(repo=i, path="values.yaml", start=1, end=1,
                       excerpt=(Path(root)/"values.yaml").read_text())
                  for i, root in enumerate(packet["repos"], 1)]
+        name, places=os.getenv("ASK"), []
+        if name and tool:
+            answer=graph(name)
+            event("graph "+answer["status"])
+            places=[row["at"][0] for row in answer.get("consumers", [])]
+        if name and not places:  # the ordinary search: every line with the second name
+            places=[f"1:{file.relative_to(packet['repos'][0])}:{n}"
+                    for file in sorted(Path(packet["repos"][0]).rglob("*.py"))
+                    for n, line in enumerate(file.read_text().splitlines(), 1) if "cash_amount" in line]
+        for place in places:
+            repo, path, line=place.split(":")
+            text=(Path(packet["repos"][int(repo)-1])/path).read_text().splitlines()[int(line)-1]
+            local.append(dict(repo=int(repo), path=path, start=int(line), end=int(line), excerpt=text))
         if os.getenv("STALE"):
             local[0]["excerpt"] = "old line"
         data=dict(english=packet["turns"], summary="Observed staging configuration.",
@@ -53,6 +92,10 @@ if "--json-schema" in args:
                                  impact="Change one value. Check: read values.yaml.", coverage="full",
                                  refs=["T1", "L1"])],
                   gaps=[], blocked="")
+        if os.getenv("REUSE"):
+            data["reuse"]=2
+        if os.getenv("OLD"):  # a researcher of Kurama 1.4.0 before `coverage`
+            del data["findings"][1]["coverage"]
     elif "plan" in spec:
         event("shogun")
         assert arg("--effort") == "xhigh"
@@ -63,6 +106,8 @@ if "--json-schema" in args:
     else:
         event("work")
         assert Path.cwd() == fixture/"app" and arg("--effort") == "xhigh"
+        assert "use what the project already has" in prompt and "build no other design" in prompt
+        assert "--mcp-config" not in args
         work=json.loads(prompt.split("\n")[-1])
         stage=work["current_stage"]
         if stage == "2":
@@ -97,6 +142,7 @@ else:
         if "resume" not in args:
             event("blind")
             assert "Stage 1:" not in prompt and "Omokage" not in prompt
+            assert not any(word in prompt for word in ("graph", "open_ends", "sha256_starts", "mcp__"))
             data=dict(criteria=["Readiness works"])
         else:
             event("inspect")

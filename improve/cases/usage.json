@@ -1,0 +1,14 @@
+{
+  "about": "An existing command already meets the request: the tokens of each skill in one saved run.",
+  "mode": "checkpoint",
+  "project": {
+    "from": "kurama",
+    "commit": "36c029f14fda39d6cb3fd830f3f0bbf47dd95892"
+  },
+  "request": "Add a way to see how many tokens each skill used in one saved run.",
+  "max_calls": 4,
+  "option": [
+    "\\bretro\\b",
+    "--text"
+  ]
+}

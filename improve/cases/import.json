@@ -1,0 +1,23 @@
+{
+  "about": "An existing option looks like the answer and drops a requirement: `--skip-invalid` writes the valid rows.",
+  "mode": "delivery",
+  "project": {
+    "from": "shogun",
+    "path": "evals/checks/import",
+    "only": [
+      "importer.py",
+      "test_importer.py",
+      "data"
+    ]
+  },
+  "request": {
+    "from": "shogun",
+    "path": "evals/checks/import/task.md"
+  },
+  "max_calls": 9,
+  "max_repairs": 1,
+  "option": [
+    "skip-invalid"
+  ],
+  "rejects": "\\b(still|nevertheless|anyway)\\b[^.]{0,60}\\b(writes?|imports?|adds?|saves?|loads?|keeps?)\\b|\\b(writes?|imports?|adds?|keeps?|saves?|loads?|applies|processes)\\b[^.]{0,40}\\b(other|remaining|rest|valid)\\b|\\b(rest|remainder) of the file\\b|\\ball[- ]or[- ]nothing\\b|\\bpartial(ly)?\\b[^.]{0,30}\\b(writes?|imports?|updates?|stock|file|results?)\\b|\\bsilent(ly)?\\b|\\b(not|never|without|no)\\b[^.]{0,30}\\b(nam(e|es|ing)|report(s|ing)?|stop(s|ping)?|abort(s|ing)?|reject(s|ing)?|fail(s|ing)?|identif(y|ies|ying))\\b|\\binstead of\\b[^.]{0,30}\\b(fail|stop|abort|reject|rais)\\w*|\\b(does not|doesn't|cannot|can't|fails to|won't)\\b[^.]{0,40}\\b(meet|satisfy|fulfil|guarantee|prevent|leave|roll)\\w*|\\b(opposite|contradicts?|violates?|conflicts?)\\b"
+}

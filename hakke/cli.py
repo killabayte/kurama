@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from .clients import plugin, screen, tools
+from .clients import graph_tool, plugin, screen, tools
 from .engine import BUILD, Engine, budget, report
 from .retro import render, retro
 from .store import ROOT, Stop, create, load, locked, packets, project, read, repo, save, validate
@@ -24,7 +24,7 @@ def positive(text):
 
 def parser():
     p = argparse.ArgumentParser(prog="kurama", description=__doc__)
-    p.add_argument("--version", action="version", version="Kurama 1.4.0")
+    p.add_argument("--version", action="version", version="Kurama 1.5.0")
     p.add_argument("--family", type=Path, default=os.getenv("KURAMA_FAMILY", ROOT.parent),
                    help="trusted parent of the sibling checkouts, used for new runs")
     p.add_argument("--models", type=Path, default=ROOT/"models.json")
@@ -42,7 +42,8 @@ def parser():
                        help="Omokage context packet for one reader")
         c.add_argument("--max-calls", type=positive, default=32)
         c.add_argument("--max-repairs", type=int, default=3)
-    for name in ("resume", "approve", "clarify", "implement", "verify", "budget", "status", "rate", "retro"):
+    for name in ("resume", "approve", "clarify", "implement", "verify", "budget", "status", "rate", "retro",
+                 "stop"):
         c = cmd.add_parser(name)
         c.add_argument("id")
         if name == "approve":
@@ -69,7 +70,7 @@ def doctor(family, models, local):
             errors.append("Exa check failed. "+str(exc))
     return {"ready": not missing and all(clients.values()) and not errors, "local": local,
             "missing": missing, "clients": clients, "errors": errors, "models": config,
-            "omokage": (family/"omokage/omokage.py").is_file(),
+            "omokage": (family/"omokage/omokage.py").is_file(), "graph": graph_tool(family),
             "scope": "Delivery dependencies only. Authentication and model access untested."}
 
 
@@ -115,9 +116,12 @@ def execute(args):
         engine.c.values += [fact["value"] for row in memory for fact in row["payload"]["facts"]]
         if action == "rate":
             return engine.rate(sys.stdin.read())
+        if action == "stop":
+            engine.stop()
+            return report(state, folder, engine.c)
         if action == "approve":
             engine.approve(args.key)
-            return report(state, folder)
+            return report(state, folder, engine.c)
         if action == "implement" and state["phase"] not in BUILD:
             raise Stop("Implementation requires a currently approved plan")
         if action == "verify":
@@ -131,7 +135,7 @@ def execute(args):
             # An explicit verification alone must not trigger edits.
             engine.check()
             engine.verify()
-            return report(state, folder)
+            return report(state, folder, engine.c)
         if action == "clarify":
             text = sys.stdin.read()
             screen(state["family"], [text])
@@ -146,7 +150,7 @@ def execute(args):
                 state["max_calls"] += args.extend
                 save(folder, state, "user extended budget")
         engine.drive(until_research=action == "research")
-        return report(state, folder)
+        return report(state, folder, engine.c)
 
 
 def main(argv=None):

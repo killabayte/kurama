@@ -1,5 +1,6 @@
 """What a run did, read from what Hakke already keeps: the saved steps, the calls and their receipts. No model call."""
 from datetime import datetime, timezone
+import json
 
 from .engine import budget, spent
 from .store import read
@@ -12,7 +13,7 @@ OPERATOR = ("user approved", "scope changed", "operator requested retry", "opera
 COUNTS = {"repairs": ("IMPLEMENTATION_DEFECT",), "replans": ("PLAN_DEFECT",), "research_returns": ("RESEARCH_GAP",),
           "revisions": ("Shogun revision", "Niten revision"), "pauses": ("paused",),
           "clarifications": OPERATOR[1:2], "retries": OPERATOR[2:4], "extensions": OPERATOR[4:5],
-          "rechecks": OPERATOR[5:]}
+          "rechecks": OPERATOR[5:], "stops": ("user stopped",)}
 
 
 def number(value):
@@ -42,9 +43,24 @@ def total(groups, unread):
     return out
 
 
+def asked(folder):
+    """The graph questions of each research call, from the lines that the tool wrote. No line is no question.
+    Answered means rows or a path, not a name that the graph does not know or cannot tell apart."""
+    out = {}
+    try:
+        for line in (folder/"graph.jsonl").read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            cell = out.setdefault(row["call"], {"questions": 0, "answered": 0})
+            cell["questions"] += 1
+            cell["answered"] += row["status"] in ("ok", "no path")
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return out
+
+
 def attempts(s, folder, rows):
     """One row per reserved call. A replayed receipt stays one row, and a retry is a row of its own."""
-    out, events = [], s["events"]
+    out, events, questions = [], s["events"], asked(folder)
     marks = [n for n, event in enumerate(events) if event[2].startswith("reserved ")]+[len(events)]  # one per call
     for i, call in enumerate(rows):
         skill, _, action = call["role"].partition(".")
@@ -66,6 +82,9 @@ def attempts(s, folder, rows):
             row.update(client="claude", input_tokens=sum(parts) if all(map(number, parts)) else None,
                        cached_input_tokens=use.get("cache_read_input_tokens"),
                        output_tokens=use.get("output_tokens"), usd=call.get("reported_usd"))
+            if call["role"] == "shinobi":
+                # Null: the call had no graph tool, or its receipt does not say. Else what the tool recorded.
+                row["graph"] = questions.get(i, {"questions": 0, "answered": 0}) if call.get("graph") else None
         elif skill == "kagami":
             data = read(receipt) if have else {}
             turns = data.get("usage") if isinstance(data.get("usage"), list) else []
@@ -120,7 +139,10 @@ def retro(s, folder):
     accepted = s["phase"] == "done" and s.get("verdict") == "PASS"
     return {"schema": "kurama.retro.v1", "id": s["id"], "created": s["created"], "updated": s["updated"],
             "outcome": ("accepted" if accepted else "unfinished_call" if s["pending"] is not None
-                        else s["phase"] if s["phase"] in ("awaiting_approval", "needs_input") else "incomplete"),
+                        else s["phase"] if s["phase"] in ("awaiting_approval", "needs_input", "stopped")
+                        else "incomplete"),
+            # The current brief names an option that needs no change. It says nothing about why a run stopped.
+            "reuse_offered": bool(s.get("reuse")),
             "last_phase": s["phase"], "verdict": s.get("verdict"), "accepted": accepted,
             # Unknown when no check counts, or when the first one has no receipt and no acceptance.
             "first_pass": first["accepted"] if first.get("accepted") or first.get("verdict") else None,
@@ -163,7 +185,14 @@ def render(data):
              f"Steps: {steps or 'none'}.",
              f"Kagami checks: {', '.join(map(str, map(known, check['verdicts'])))}. Last check: criteria "
              f"{known(check['criteria'])}, passed {known(check['passed'])} of {known(check['checked'])}, "
-             f"other defects {known(check['other'])}." if check["checks"] else "Kagami checks: none.", ""]
+             f"other defects {known(check['other'])}." if check["checks"] else "Kagami checks: none."]
+    graphs = [row["graph"] for row in rows if row.get("graph")]
+    if graphs:
+        lines.append(f"Graph: {sum(g['questions'] for g in graphs)} questions, "
+                     f"{sum(g['answered'] for g in graphs)} answered, in {len(graphs)} research calls with the tool.")
+    if data["reuse_offered"]:
+        lines.append("The brief names an existing option that needs no change.")
+    lines.append("")
     timeline = [["visit", "skill", "started", "calls", "units", "time", "result"]]
     for visit in data["visits"]:
         mine = [rows[i] for i in visit["attempts"]]

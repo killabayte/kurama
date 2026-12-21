@@ -83,16 +83,17 @@
       "stages": "models.json",
       "capabilities": {
         "deliver": "Run research, a reviewed plan, the user's approval, staged implementation and independent acceptance as one run, with budgets and recovery.",
+        "existing-options": "Show at the brief and at the plan which existing option the research found, and let the user stop a run that has built nothing.",
         "retro": "Report the visits, the time, the tokens and the checks of a run from saved records."
       },
       "exclusions": {
         "approval": "Implementation starts only after the user approves the reviewed plan.",
-        "acceptance": "Only `done` with `PASS` from Kagami is acceptance.",
+        "acceptance": "Only `done` with `PASS` from Kagami is acceptance. A stopped run is never accepted.",
         "no-model": "Hakke has no model of its own and never calls Omokage."
       },
       "sends": ["The recipients of the skills that it starts"],
       "needs": [
-        {"on": "shinobi", "kind": "runtime", "required": true, "what": "`init`, `read`, `seal`, `handoff`, `feedback`, `research-policy.md` and the two preflights"},
+        {"on": "shinobi", "kind": "runtime", "required": true, "what": "`init`, `read`, `seal`, `handoff`, `feedback`, `status`, `research-policy.md` and the two preflights. Optional: `graph RUN`, for the researcher's graph tool"},
         {"on": "shogun", "kind": "runtime", "required": true, "what": "`draft`, `review`, `status`, `stats --json` and the review ID and digest"},
         {"on": "niten", "kind": "runtime", "required": true, "what": "`start`, `review --stage`, `status` and `stats --json`"},
         {"on": "kagami", "kind": "runtime", "required": true, "what": "`verify.py RUN --niten PATH`, the fields of its reply and `feedback`"},
