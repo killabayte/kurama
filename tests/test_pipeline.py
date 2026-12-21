@@ -485,6 +485,100 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.cli("resume", row["id"], "--retry")["phase"], "awaiting_approval")
         self.assertEqual(self.events()[1:3], ["shinobi", "rejection: " + row["reason"]])
 
+    def refuse(self, name="notes.py", text='password = "exampleDummy0000"\n'):
+        """Track a file that Shinobi's `read` refuses, and have the researcher cite its first line."""
+        (self.app/name).write_text(text)
+        for args in (["add", name], ["-c", "user.name=Local", "-c", "user.email=test@example.org", "commit",
+                                     "-qm", name]):
+            subprocess.run(["git", "-C", self.app, *args], check=True, env=self.env)
+        self.env["CITE"]=name
+
+    def corrected(self, rule):
+        # The standalone skill meets this refusal in its session. Here Hakke researches once more by itself and
+        # the researcher cites something else: no pause, no command of the user, one unit and one repair.
+        out=self.cli("run", "--local", task="Enable readiness")
+        self.assertIn("Researching once more", self.err)
+        self.assertEqual([out["phase"], out["repairs"], out["reserved_calls"]], ["awaiting_approval", 1, 4])
+        events=self.events()
+        self.assertEqual([events[:2], events[3:]], [["shinobi", "shinobi"], ["shogun", "review-plan"]])
+        self.assertRegex(events[2], "^rejection: Evidence rejected. .*"+rule)
+        retro=self.cli("retro", out["id"])
+        self.assertEqual([retro["counts"][k] for k in ("corrections", "retries", "pauses")], [1, 0, 0])
+        self.assertIn("corrections 1", self.cli("retro", out["id"], "--text"))
+        cited, asked, runs=self.cited(out["id"])
+        self.assertEqual([cited, len(runs)], [{"values.yaml:1"}, 2])  # the refused brief and the sealed one
+
+    def test_refused_credential_file(self):
+        self.refuse()
+        self.corrected("notes.py holds a possible credential")
+
+    def test_refused_private_path(self):
+        self.refuse("secrets.txt", "nothing private\n")
+        self.corrected("secrets.txt matches a private path rule")
+
+    def test_refused_then_existing_option(self):
+        self.refuse()
+        self.env["REUSE"]="1"
+        # The corrected brief names an option that needs no change: the run stops there, as after one call.
+        out=self.cli("run", "--local", task="Is readiness configurable?")
+        self.assertEqual([out["phase"], out["can_stop"], out["plan"], self.events()[:2]],
+                         ["researched", True, None, ["shinobi", "shinobi"]])
+        self.assertEqual([[row["no_change"], row["current"]] for row in out["existing"]], [[True, True]])
+        self.assertEqual(self.cli("stop", out["id"])["phase"], "stopped")
+        retro=self.cli("retro", out["id"])
+        self.assertEqual([retro["outcome"], retro["accepted"], retro["units"]]
+                         + [retro["counts"][k] for k in ("corrections", "stops", "pauses")],
+                         ["stopped", False, 2, 1, 1, 0])
+
+    def test_refused_twice(self):
+        self.refuse()
+        self.env["STUBBORN"]="1"
+        # The second brief cites the file again. The run waits, and the operator's retry buys no automatic call.
+        row=self.cli("run", "--local", task="Enable readiness", code=2)
+        self.assertEqual([row["phase"], row["repairs"], row["reserved_calls"]], ["needs_input", 1, 2])
+        self.assertIn("possible credential", row["reason"])
+        row=self.cli("resume", row["id"], "--retry", code=2)
+        self.assertEqual([row["phase"], row["repairs"], row["reserved_calls"]], ["needs_input", 1, 3])
+        counts=self.cli("retro", row["id"])["counts"]
+        self.assertEqual([counts[k] for k in ("corrections", "retries", "pauses")], [1, 1, 2])
+        del self.env["STUBBORN"]
+        self.assertEqual(self.cli("resume", row["id"], "--retry")["phase"], "awaiting_approval")
+        self.assertEqual(self.events().count("shinobi"), 4)
+        # A brief was sealed, so the next research has its own correction: two calls, then it waits again.
+        self.env["STUBBORN"]="1"
+        row=self.cli("clarify", row["id"], task="Staging only.", code=2)
+        self.assertEqual([row["phase"], row["repairs"], self.events().count("shinobi")], ["needs_input", 1, 6])
+
+    def test_refused_within_limits(self):
+        # Another rejection waits as before: a file that Git does not track.
+        (self.app/"loose.py").write_text("x = 1\n")
+        self.env["CITE"]="loose.py"
+        row=self.cli("run", "--local", task="Enable readiness", code=2)
+        self.assertEqual([row["phase"], row["repairs"], row["reserved_calls"]], ["needs_input", 0, 1])
+        self.assertIn("not a tracked file", row["reason"])
+        # No automatic call beyond the call budget, and none when the user allows no automatic repair.
+        self.refuse()
+        for limit in (["--max-calls", "1"], ["--max-repairs", "0"]):
+            row=self.cli("run", "--local", *limit, task="Enable readiness", code=2)
+            self.assertEqual([row["phase"], row["repairs"], row["reserved_calls"]], ["needs_input", 0, 1])
+            self.assertIn("possible credential", row["reason"])
+        self.assertEqual(self.events(), ["shinobi"]*3)
+        self.assertEqual(self.cli("retro", row["id"])["counts"]["corrections"], 0)
+        # The user's own retry is still there.
+        self.assertEqual(self.cli("resume", row["id"], "--retry")["phase"], "awaiting_approval")
+
+    def test_refused_then_interrupted(self):
+        self.refuse()
+        self.env.update(STUBBORN="1", BREAK_CORRECTION="1")
+        # The automatic call dies without a receipt. Acknowledging it gives no second automatic call.
+        self.assertIn("exited 4", self.cli("run", "--local", task="Enable readiness", code=2))
+        run=self.cli("list")[0]["id"]
+        self.assertIn("Interrupted", self.cli("resume", run, code=2))
+        del self.env["BREAK_CORRECTION"]
+        row=self.cli("resume", run, "--retry", code=2)
+        self.assertEqual([row["phase"], row["repairs"], row["reserved_calls"]], ["needs_input", 1, 3])
+        self.assertEqual(self.events().count("shinobi"), 3)
+
     def test_loop(self):
         run=self.ready("--max-repairs", "0")
         self.env["DECISION"]="revise"

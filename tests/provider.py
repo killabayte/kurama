@@ -65,9 +65,15 @@ if "--json-schema" in args:
         assert not (tool and (os.getenv("SHINOBI_GRAPH") == "off" or os.getenv("CLAUDE_CODE_SAFE_MODE")))
         if packet["last_rejection"]:
             event("rejection: " + packet["last_rejection"])
+            if os.getenv("BREAK_CORRECTION"):  # the call after a rejection dies and leaves no receipt
+                sys.exit(4)
         local = [dict(repo=i, path="values.yaml", start=1, end=1,
                       excerpt=(Path(root)/"values.yaml").read_text())
                  for i, root in enumerate(packet["repos"], 1)]
+        cite=os.getenv("CITE")  # one more source. A researcher that reads the rejection cites it no more.
+        if cite and (os.getenv("STUBBORN") or not packet["last_rejection"]):
+            local.append(dict(repo=1, path=cite, start=1, end=1,
+                              excerpt=(Path(packet["repos"][0])/cite).read_text().splitlines()[0]))
         name, places=os.getenv("ASK"), []
         if name and tool:
             answer=graph(name)

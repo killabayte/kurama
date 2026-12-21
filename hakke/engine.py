@@ -7,7 +7,7 @@ from shlex import quote
 import subprocess
 import sys
 
-from .clients import Clients, screen
+from .clients import Clients, Refused, screen
 from .store import Stop, atomic, digest, encode, now, read, save, stages
 
 ROUTES = {"IMPLEMENTATION_DEFECT": "work", "PLAN_DEFECT": "replan", "RESEARCH_GAP": "research"}
@@ -320,6 +320,19 @@ class Engine:
         self.check(reviewed=True)
         self.step("ready", "user approved "+key, approval=key)
 
+    def correct(self, reason):
+        """Shinobi refused a cited file. The standalone skill meets that refusal in its session and cites
+        something else. Here the researcher learns of it only from another call, so Hakke makes that call by
+        itself: once before a brief is ready, as one repair, inside the call budget. A second refusal waits
+        for the user, as every other rejection does. `resume --retry` gives no new allowance."""
+        s = self.s
+        if s.get("corrected") or s["repairs"] >= s["max_repairs"] or spent(s)+1 > s["max_calls"]:
+            return self.wait(reason, "research")
+        # One saved step records the refused call, the reason and the spent allowance before the next call.
+        self.step("research", "citation refused", last_rejection=self.c.hide(reason),
+                  repairs=s["repairs"]+1, corrected=True)
+        print(f"{s['id']}  Shinobi refused a cited file. Researching once more.", file=sys.stderr, flush=True)
+
     def research(self):
         s = self.s
         if s["pending"] is None:
@@ -329,6 +342,8 @@ class Engine:
             return self.wait(data["blocked"], "research")
         try:
             research, result = self.c.seal(data)
+        except Refused as e:
+            return self.correct("Evidence rejected. "+str(e))
         except (ValueError, KeyError, TypeError, Stop) as e:
             return self.wait("Evidence rejected. "+str(e), "research")
         n, rows = data.get("reuse"), data["findings"]
@@ -338,7 +353,7 @@ class Engine:
                  and rows[n-1].get("coverage") == "full" else None)
         if result["status"] != "ready":
             return self.wait(result["blockers"], "research")
-        self.step("researched", "evidence sealed", last_rejection=None)
+        self.step("researched", "evidence sealed", last_rejection=None, corrected=False)
 
     def handoff(self):
         s = self.s
