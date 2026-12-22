@@ -129,8 +129,9 @@ class Family(unittest.TestCase):
                  ["ci.yml: a checkout with an unread `repository`"], []),
                 ("alias", use+"    with: *pin\n", [], ["ci.yml: a checkout with an unread `with`"], []),
                 ("merge key", use+"    with:\n      <<: *pin\n", [], ["ci.yml: a checkout with an unread `with`"], []),
-                ("step in braces", "  - {uses: actions/checkout@v4, with: {repository: o/b, ref: NEW}}\n", [],
-                 ["ci.yml: a step in an unread form"], []),
+                ("step in braces",
+                 r'  - {uses: actions/checkout@v4, name: "Say \"hello\", uses: o/z@v1", with: {repository: o/b, ref: NEW}}' "\n",
+                 [], ["ci.yml: a step in an unread form"], []),
                 ("unrelated inputs in braces",
                  "  - {uses: o/z@v1, with: {repository: o/b, uses: actions/checkout@v4}}\n"
                  "  - {run: echo ok, env: {uses: actions/checkout@v4}}\n",

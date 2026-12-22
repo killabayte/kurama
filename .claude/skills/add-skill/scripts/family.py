@@ -109,11 +109,18 @@ def pair(body):
 
 def parts(value):
     """The items between brackets on one line, or None when they do not close on it. An inner item stays whole."""
-    found, depth, quote = [""], 0, ""
-    for sign in value[1:-1]:
-        if quote:
-            quote = "" if sign == quote else quote
-        elif sign in "'\"" and found[-1].rstrip()[-1:] in ("", ":", ",", "{", "["):  # not the one in "don't"
+    found, depth, quote, escaped = [""], 0, "", False
+    for i, sign in enumerate(value[1:-1], 1):
+        if escaped:
+            escaped = False
+        elif quote:
+            if quote == '"' and sign == "\\":
+                escaped = True
+            elif quote == "'" and sign == "'" and value[i+1] == "'":
+                escaped = True
+            elif sign == quote:
+                quote = ""
+        elif sign in "'\"" and found[-1].rstrip()[-1:] in ("", ":", ",", "{", "["):
             quote = sign
         else:
             depth += (sign in "{[")-(sign in "}]")
