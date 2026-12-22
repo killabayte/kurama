@@ -180,3 +180,19 @@ Proof, offline: `test_spend_of_one_result` has the whole spend of a delivery, an
 Review: gpt-6.3-astra at `xhigh`, read-only, two code rounds. The first found three misleading figures: a crash with other settings was compared, one of two holes in the calls of Shogun hid the other, and a lower bound was rounded up. It also found an unreadable account that `--json` still showed as units, zeros for a job that never ran, and two checks that no test would have missed. The second approved with two small fixes: a refused profile with a list in place of a name, and a rounding at the tenth decimal. All of it is fixed.
 
 Limits: a result saved before this change cannot say that its `charged` is the limit. A Hakke unit is a reservation: a Kagami call reserves two. A consultation of Shogun that reports no USD is not in the `7` of `2 of 7`. The figure for all deliveries mixes an easy job with a hard one, so read the jobs first. Next check: as in R37.
+
+## Where two arms first differ · 2026-12-22 (candidate)
+
+Base bdd07ad, outside a cycle. Issue #28, the fifth of six pieces of the bench of issue #4. No private run read beyond the saved results of the first live matrix. No paid call.
+
+Cause: a result holds checks on the output of each skill, and `compare` printed them as one list. A better brief with a worse delivery looked like two unrelated lines. No document said which stage a case can see at all.
+
+Change (R38): `score.py` sorts what a result already holds into four stages: brief, plan, final tree and verdict. A stage without evidence is `unknown`. The hidden checks read the project of every run, so they count for the final tree only after Niten worked or a file changed. For the valid trials of a fair pair `compare` names the first stage in which the rates of a check or the numbers next to it differ, and the classes after it. A stage that only one arm shows is named apart and is no difference. `improve/README.md` has a table of the cases with the sibling job that tests each concern alone. The decision and `--summary` do not change.
+
+The saved matrix: no pair, so no difference is named. The stages show that `staging` has no check of the brief and the plan, and that both `usage` runs already fail at the brief.
+
+Proof, offline: `test_stages` has results that pass, fail or miss each stage. `test_first_observed_difference` has the pair of the issue, a better brief with a broken importer, and the other patterns of the acceptance list. `test_every_case_has_a_row` fails when a file in `improve/cases` has no row in the table.
+
+Review: gpt-6.3-astra at `xhigh`, read-only, two code rounds. The first found three misleading reports: the first pass was lost when the last reply of Kagami judged nothing, a call of Niten that never came back counted as its work, and one observed trial of three read like the only one. It also found two checks that no test missed, and sentences that said that every check has a stage. All of it is fixed.
+
+Limits: a stage is only as good as its checks, which see words and not meaning. `unknown` for the plan of `staging` is a gap of the case and no doubt about the plan: only its number of revisions shows. `stopped` of `usage` belongs to no stage, so a run that fails it alone differs in its class and in no stage. A brief that was never sealed fails its checks, also when the client was at fault. With several trials a difference of one is named too, and it can be chance. The names of the sibling jobs were read from their runners on 2026-12-22, and no test here notices when a sibling renames one. Next check: as in R38.

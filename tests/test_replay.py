@@ -74,10 +74,11 @@ class Replay(unittest.TestCase):
             (project/path).write_text(text.replace("readiness_probe = false\n", "")+line)
             if arm == "extra":
                 (project/"NOTES.md").write_text("Staging has a probe.\n")
-            checks, now=replay.judge_staging(project, was, replay.differs(before, replay.digests(project)))
+            changed=replay.differs(before, replay.digests(project))
+            checks, now=replay.judge_staging(project, was, changed)
             same={"version": "v", "result_sha256": "r"}
             result=dict(job="staging", id="0123456789ab", graph=None, limit=9, charged=spent[arm][0], phase="done", verdict="PASS",
-                        checks={**checks, "accepted": []}, settings={"before": was, "after": now},
+                        checks={**checks, "accepted": []}, changed=changed, settings={"before": was, "after": now},
                         revisions={**dict.fromkeys(replay.SIBLINGS, "s1"), "kurama": arm,
                                    "fixture": replay.digest(before)},
                         models=json.loads((BASE/"models.json").read_text()), clients={"claude": "1", "codex": "1"},
@@ -95,10 +96,15 @@ class Replay(unittest.TestCase):
         told="(verdict PASS, judgment accepted, binding bound)"
         self.assertEqual(lines[0], "revisions.kurama: control → candidate")
         start=lines.index("staging")
-        self.assertEqual(lines[start+1:start+4], [
+        self.assertEqual(lines[start+1:start+7], [
             f"baseline 1 (control): verified_solve {told}, ended no retrospective",
+            "brief unknown, plan unknown, final tree pass, verdict pass",
             f"candidate 1: false_accept {told}, ended no retrospective",
-            "pair: regression (verified_solve → false_accept)"])
+            "brief unknown, plan unknown, final tree fail, verdict pass",
+            "pair: regression (verified_solve → false_accept)",
+            "first observed difference: final tree (candidate fails production, scope 0 → 1); "
+            "delivery: verified_solve → false_accept"])
+        start+=3
         self.assertEqual([line.split(":")[0] for line in lines[start+4:start+7]], [
             "candidate 1 failed outcome production", "candidate 1 failed diagnostic scope", "candidate 1"])
         self.assertIn("fail: production.", lines[start+6])
