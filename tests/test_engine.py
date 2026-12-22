@@ -41,10 +41,11 @@ class Protocol(unittest.TestCase):
                 stages(malformed)
 
     def test_pinned_models(self):
-        self.cfg["shinobi"]["effort"]="low"
-        with self.assertRaises(Stop):
-            validate(self.cfg)
-        self.assertEqual(self.engine().s["models"]["shinobi"]["effort"], "xhigh")
+        for level in ("low", "xhigh"):  # xhigh was the default before Opus 5.6
+            self.cfg["shinobi"]["effort"]=level
+            with self.assertRaisesRegex(Stop, "Shinobi at high"):
+                validate(self.cfg)
+        self.assertEqual(self.engine().s["models"]["shinobi"]["effort"], "high")
 
     def test_concurrent(self):
         with locked(["a", "b"]):

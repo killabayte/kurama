@@ -96,8 +96,8 @@ def validate(config):
                 raise Stop(f"Bad model configuration for {key}")
     if config["kagami"]["effort"] not in ("high", "xhigh", "max", "ultra"):
         raise Stop("Unsupported Kagami effort")
-    if config["shinobi"]["effort"] != "xhigh":
-        raise Stop("Kurama pins Shinobi at xhigh")
+    if config["shinobi"]["effort"] != "high":
+        raise Stop("Kurama pins Shinobi at high")
 
 
 # The Omokage packet contract: omokage/docs/integration.md.
