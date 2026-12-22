@@ -19,9 +19,9 @@
   },
   {
     "decision": "CREATE",
-    "request": "Extract dates from scanned documents, show where each date came from, remember confirmed dates and remind me before they expire.",
-    "why": "No shipped project reads a scanned document, so the request proposes the planned Tenjin now. Omokage already keeps a confirmed fact. Reminders belong to another planned project and stay unavailable. Only the extraction needs a new skill.",
-    "cites": ["tenjin.extract-dates", "omokage.personal-store", "akatsuki.remind"]
+    "request": "Give Tenjin a local reader for recurring batches of scanned permits. With networking disabled, show each printed expiry and its location, and flag uncertain readings for a person to check.",
+    "why": "Hypothetical. All seven shipped projects have been checked and none offers this. A person can inspect each page locally. The available local recogniser returns text and boxes. In this example a local prototype also identifies the expiry field across a batch and flags ambiguous or unreadable dates with networking disabled. The person runs the reader locally and keeps the scans and readings out of the hosted session. Omokage remains responsible for confirmed facts.",
+    "cites": ["tenjin.extract-dates", "omokage.personal-store"]
   },
   {
     "decision": "REJECT",
