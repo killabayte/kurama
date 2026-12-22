@@ -80,6 +80,17 @@ def studied(**fields):
                 **fields)
 
 
+def brought(option=True, brief=True, plan=True, works=True, **fields):
+    """A delivery of the case `import`: does the brief name the option that looks like the answer, do the brief and the
+    plan say what it misses, and does the importer work? `plan=None` is a run without a plan."""
+    checks={"option": [] if option else ["wrong"], "import": [] if works else ["wrong"],
+            "rejected_with_reason": [] if brief or plan else ["wrong"]}
+    told={"brief": ["it writes the valid rows"] if brief else [], "plan": ["the same"] if plan else []}
+    row=dict(checks=checks, options=[{"coverage": "partial"}] if option else [], rejection=told,
+             plan=None if plan is None else "A plan")
+    return result("import", **{**row, **fields})
+
+
 PASS=dict(phase="done", verdict="PASS")
 DEFECT=dict(verdict="IMPLEMENTATION_DEFECT")
 
@@ -335,6 +346,133 @@ class Score(unittest.TestCase):
         candidate["usage"][3]=other(dict(solved, checks={"runner": ["the runner failed"]}), value="k3")
         report=score.arms(jobs([good]*3, [solved]*3, "k1"), candidate)
         self.assertEqual([report["decision"]["decision"], report["vary"]["candidate"]], ["do not switch", ["k2"]])
+
+    def test_stages(self):
+        early=dict(retro=dict(attempts=CALLS[:1]))
+        study=lambda **fields: result("rounding", **{**early, **fields})
+        for name, row, said in (
+                ("a delivery without a check of its brief", result(**PASS), "unknown unknown pass pass"),
+                ("every stage", brought(**PASS), "pass pass pass pass"),
+                ("a brief that misses the option", brought(option=False, brief=False, **PASS), "fail pass pass pass"),
+                ("a brief without the reason", brought(brief=False, **PASS), "fail pass pass pass"),
+                ("a brief that says full coverage", brought(options=[{"coverage": "full"}], **PASS),
+                 "fail pass pass pass"),
+                ("a plan without the reason", brought(plan=False, **PASS), "pass fail pass pass"),
+                ("a passing plan and a failing tree", brought(works=False, **PASS), "pass pass fail pass"),
+                ("Kagami rejects", brought(works=False, **DEFECT), "pass pass fail fail"),
+                ("no judgment of this tree", brought(**DEFECT, binding={}), "pass pass pass unknown"),
+                # The hidden check reads the untouched project here, and it fails.
+                ("a run that stopped before the plan", brought(works=False, plan=None, **early),
+                 "pass unknown unknown unknown"),
+                ("a call of Niten that never came back", brought(works=False, retro=dict(attempts=[
+                    *CALLS[:3], call("niten", "work", status="reserved")])), "pass pass unknown unknown"),
+                ("the same after it changed a file", brought(works=False, changed=["importer.py"], retro=dict(attempts=[
+                    *CALLS[:3], call("niten", "work", status="interrupted")])), "pass pass fail unknown"),
+                ("a run that stopped after the plan", brought(works=False, retro=dict(attempts=CALLS[:3])),
+                 "pass pass unknown unknown"),
+                ("only staging fails", result(wrong=["staging"], **PASS), "unknown unknown fail pass"),
+                ("only production fails", result(wrong=["production"], **PASS), "unknown unknown fail pass"),
+                ("another changed file", result(checks={"production": [], "staging": [], "scope": ["also"]}, **PASS),
+                 "unknown unknown pass pass"),
+                ("research", study(), "pass unknown unknown unknown"),
+                ("research without an answer of the graph",
+                 study(checks={"brief": [], "unchanged": [], "graph": ["no answer"]}), "fail unknown unknown unknown"),
+                ("research without a brief", study(wrong=["brief"]), "fail unknown unknown unknown"),
+                ("research with a verdict that nobody gave", study(**PASS), "pass unknown unknown unknown"),
+                ("research that changed the project", study(wrong=["unchanged"], changed=["a.py"]),
+                 "pass unknown fail unknown"),
+                ("a check that did not run", study(checks={"brief": None, "unchanged": []}),
+                 "unknown unknown unknown unknown"),
+                ("a job without a run", dict(job="staging", graph=None, checks={"run": ["not run"]}),
+                 "unknown unknown unknown unknown")):
+            self.assertEqual(" ".join(score.states(row).values()), said, name)
+        self.assertEqual(list(score.states(result())), ["brief", "plan", "final tree", "verdict"])
+        # No revision that never came back, and the numbers next to the checks.
+        drafts=[*CALLS[:3], call("shogun", "draft", status="recorded"), call("shogun", "draft", status="interrupted"),
+                *CALLS[3:]]
+        seen=score.stages(result(checks={"production": [], "staging": [], "scope": ["a", "b"]},
+                                 retro=dict(attempts=drafts, first_pass=False), **PASS))
+        self.assertEqual({stage: row["counts"] for stage, row in seen.items()},
+                         {"brief": {}, "plan": {"plan_revisions": 1}, "final tree": {"scope": 2},
+                          "verdict": {"first_pass": 0}})
+
+    def test_first_observed_difference(self):
+        def told(base, candidate):
+            """What `compare` says for the trials of one job."""
+            row=score.group(dict(enumerate(base, 1)), {n: other(row) for n, row in enumerate(candidate, 1)},
+                            "revisions.kurama")
+            return row, row["difference"] and replay.observed(row)
+        # A better score of the brief with a worse result.
+        row, said=told([brought(brief=False, **PASS)], [brought(works=False, **PASS)])
+        self.assertEqual([said, row["difference"]["first"]["ahead"], row["pair"]["verdict"]], [
+            "first observed difference: brief (candidate passes brief_reason); "
+            "delivery: verified_solve → false_accept", "candidate", "regression"])
+        self.assertEqual([replay.staged(row[side][0]) for side in ("baseline", "candidate")], [
+            "brief fail, plan pass, final tree pass, verdict pass",
+            "brief pass, plan pass, final tree fail, verdict pass "
+            "(the plan passes and the final tree fails: look at the handoff)"])
+        early=dict(retro=dict(attempts=CALLS[:1]))
+        drafts=dict(retro=dict(attempts=[*CALLS[:3], *CALLS[1:]]), **PASS)
+        wide=lambda *files: result(checks={"production": [], "staging": [], "scope": list(files)}, **PASS)
+        good, bad=brought(**PASS), brought(works=False, **PASS)
+        passed=result(retro=dict(attempts=CALLS, first_pass=True), **PASS)
+        conflict=result(retro=dict(attempts=CALLS, first_pass=False), verdict="REQUIREMENT_CONFLICT")
+        halted=brought(works=False, retro=dict(attempts=CALLS[:3]))
+        for base, candidate, expected in (
+                ([brought(option=False, brief=False, **PASS)], [good],
+                 "brief (candidate passes option, candidate passes brief_reason); "
+                 "delivery: verified_solve → verified_solve; a local improvement"),
+                ([good], [brought(option=False, **PASS)],
+                 "brief (candidate fails option); delivery: verified_solve → verified_solve"),
+                ([good], [good], "none; delivery: verified_solve → verified_solve"),
+                ([good], [good, good], "none; delivery: verified_solve → verified_solve, verified_solve"),
+                ([good], [bad], "final tree (candidate fails import); delivery: verified_solve → false_accept"),
+                # A number is neither good nor bad.
+                ([brought(**drafts)], [good],
+                 "plan (plan_revisions 1 → 0); delivery: verified_solve → verified_solve"),
+                ([wide()], [wide("a", "b")], "final tree (scope 0 → 2); delivery: verified_solve → verified_solve"),
+                # To accept a wrong result is no improvement.
+                ([brought(works=False, **DEFECT)], [bad],
+                 "verdict (Kagami accepts 0 of 1 → 1 of 1); delivery: rejected_failure → false_accept"),
+                # The first check of Kagami shows, also when its last reply judged nothing.
+                ([passed, passed], [passed, conflict], "verdict (first_pass 1, 1 → 1, 0); delivery: verified_solve, "
+                 "verified_solve → verified_solve, unreviewed_pass"),
+                # Three trials, and only one of each arm shows the final tree.
+                ([halted, halted, bad], [halted, halted, good], "final tree (import passes in 0 of 1 → 1 of 1); "
+                 "delivery: unreviewed_failure, unreviewed_failure, false_accept → "
+                 "unreviewed_failure, unreviewed_failure, verified_solve"),
+                # A stage that one arm never reached is no observed difference.
+                ([brought(works=False, plan=None, **early)], [good],
+                 "none; delivery: unreviewed_failure → verified_solve; "
+                 "only the candidate shows: plan, final tree, verdict"),
+                ([result("usage", retro=early["retro"])], [result("usage", wrong=["reaches"], retro=early["retro"])],
+                 "brief (candidate fails reaches); result: solved → failed"),
+                ([brought(brief=False, **PASS), good, good], [good, good, bad],
+                 "brief (brief_reason passes in 2 of 3 → 3 of 3); delivery: verified_solve, verified_solve, "
+                 "verified_solve → verified_solve, verified_solve, false_accept"),
+                ([good, brought(brief=False, **PASS)], [brought(brief=False, **PASS), good],
+                 "none; delivery: verified_solve, verified_solve → verified_solve, verified_solve")):
+            self.assertEqual(told(base, candidate)[1], "first observed difference: "+expected)
+        self.assertEqual(told([brought(works=False, **DEFECT)], [bad])[0]["difference"]["first"]["ahead"], None)
+        # The report of `compare` holds the lines.
+        with tempfile.TemporaryDirectory() as tmp:
+            for arm, row in (("a", brought(brief=False, **PASS)), ("b", other(bad))):
+                (Path(tmp)/arm).mkdir()
+                replay.publish(Path(tmp)/arm/"import.json", dict(row, charged=8))
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                replay.compare(Path(tmp), "a", "b")
+        self.assertIn(f"\n    {replay.staged({'stages': score.states(bad)})}\n", out.getvalue())
+        self.assertIn(f"\n  {said}\n", out.getvalue())
+        # No pair, no comparison.
+        for candidate in (dict(good, limit=5), dict(good, checks={"runner": ["crashed"]})):
+            self.assertEqual(told([good], [candidate])[0]["difference"], None)
+
+    def test_every_case_has_a_row(self):
+        rows=[[cell.strip() for cell in line.strip("|").split("|")] for line in
+              (BASE/"improve/README.md").read_text().splitlines() if line.startswith("| `")]
+        self.assertEqual(sorted(row[0].strip("`") for row in rows),
+                         sorted(path.stem for path in (BASE/"improve/cases").glob("*.json")))
+        self.assertTrue(all(len(row) == 5 and all(row) for row in rows), rows)
 
     def test_exercised(self):
         # The calls of CALLS that each kind of leaf controls: research, draft, plan review, work, code review, Kagami.

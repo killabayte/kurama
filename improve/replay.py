@@ -43,6 +43,10 @@ revisions.kurama` (the default), `models.shogun.model`, `models.kagami.effort`, 
 arms the same `--models FILE` when their checkouts ask for different models. `requested, not reported` names the roles
 whose client did not say which model ran.
 
+Each stage of a result is `pass`, `fail` or `unknown`: the brief, the plan, the final tree and the verdict of Kagami.
+`unknown` is no evidence, because the run did not get there or the case has no check for it. For a pair `compare`
+names the first stage with an observed difference, and the classes after it. It claims no cause.
+
 The decision uses the classes alone. `do not switch`: on a job with the same valid trials in both arms the candidate
 has a `false_accept` and the baseline has none, or it has at least two fewer credited trials (`verified_solve` or
 `solved`). `withhold`: the arms are no pair, or the evidence is incomplete, close or silent about the varied setting.
@@ -594,6 +598,42 @@ def describe(row):
                                f"{row['binding']})" if "binding" in row else "")
 
 
+def staged(trial):
+    """The stages of one result. A passing plan with a failing tree is where a reader looks at the handoff."""
+    seen = trial["stages"]
+    return ", ".join(f"{stage} {state}" for stage, state in seen.items())+(
+        " (the plan passes and the final tree fails: look at the handoff)"
+        if (seen["plan"], seen["final tree"]) == ("pass", "fail") else "")
+
+
+def observed(row):
+    """The first stage in which two arms differ, then the classes. It says what was seen and names no cause."""
+    first, alone = row["difference"]["first"], row["difference"]["alone"]
+    classes = [[trial["class"] for trial in row[side] if trial["class"] != "invalid"]
+               for side in ("baseline", "candidate")]
+    said = []
+    for item in first["seen"] if first else []:
+        was, now = item["baseline"], item["candidate"]
+        if item["kind"] == "counts":
+            said.append(f"{item['name']} {', '.join(map(str, was))} → {', '.join(map(str, now))}")
+        elif first["stage"] == "verdict":
+            said.append(f"Kagami accepts {sum(was)} of {len(was)} → {sum(now)} of {len(now)}")
+        elif len(classes[0]) == len(classes[1]) == 1:
+            said.append(f"candidate {'passes' if now[0] else 'fails'} {item['name']}")
+        else:
+            said.append(f"{item['name']} passes in {sum(was)} of {len(was)} → {sum(now)} of {len(now)}")
+    kind = "delivery" if "judgment" in row["baseline"][0] else "result"
+    text = [f"{first['stage']} ({', '.join(said)})" if first else "none",
+            f"{kind}: "+" → ".join(map(", ".join, classes))]
+    if first and first["ahead"] == "candidate" and sorted(classes[0]) == sorted(classes[1]):
+        text.append("a local improvement")
+    for side in ("baseline", "candidate"):
+        only = [stage for stage, shown in alone.items() if shown == side]
+        if only:
+            text.append(f"only the {side} shows: {', '.join(only)}")
+    return "first observed difference: "+"; ".join(text)
+
+
 def load(folder):
     """The results of an arm by job and trial. A result without a number is the first trial."""
     rows = {}
@@ -631,6 +671,7 @@ def compare(results, base, candidate, leaf="revisions.kurama", form="text"):
                     seen += f", {data['missing_citations']} citations missing in {data['missed_files']} files"
                 print(f"  {side} {trial['trial']}{'' if arm == side else ' ('+arm+')'}: {describe(trial)}, ended "
                       f"{data['outcome']}{seen}")
+                print(f"    {staged(trial)}")
             if not row[side]:
                 print(f"  {side}{'' if arm == side else ' ('+arm+')'}: not run")
         pair = row.get("pair")
@@ -639,6 +680,8 @@ def compare(results, base, candidate, leaf="revisions.kurama", form="text"):
                   if pair["from"] == pair["to"] else f"{pair['from']} → {pair['to']}")+")")
         elif row["unfair"]:
             print(f"  not a pair: {'; '.join(row['unfair'])}")
+        if row["difference"]:
+            print(f"  {observed(row)}")
         if row["unreported"]:
             print(f"  requested, not reported: {', '.join(row['unreported'])}")
         for side in arms:

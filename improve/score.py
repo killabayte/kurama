@@ -29,6 +29,8 @@ CLASSES = {(True, "accepted"): "verified_solve", (True, "rejected"): "false_reje
 RANKS = {"verified_solve": 3, "solved": 3, "false_reject": 2, "unreviewed_pass": 2, "rejected_failure": 1,
          "unreviewed_failure": 1, "failed": 1, "false_accept": 0}
 CREDITED = ("verified_solve", "solved")
+# The skills in the order of the work: Shinobi, Shogun, Niten, Kagami. Each check reads the output of one of them.
+STAGES = ("brief", "plan", "final tree", "verdict")
 SCREENING = "Three trials for each job are a screening minimum. They can refute a switch and cannot prove one."
 # What one comparison can vary: one leaf, never a whole role, which could change a planner, a reviewer and an effort.
 LEAVES = (*("revisions."+name for name in ("kurama", "shinobi", "shogun", "niten", "kagami")),
@@ -186,9 +188,72 @@ def exercises(result, leaf):
     return any(role(row) == name for row in attempts(result))
 
 
+def stages(result):
+    """What a result shows about each stage: its `checks`, true for a pass, and its `counts`, which are neither good nor
+    bad. No entry is no evidence: the run did not get there, or the case has no check for it."""
+    checks = {name: not wrong for name, wrong in (result.get("checks") or {}).items() if wrong is not None}
+    seen = {stage: {"checks": {}, "counts": {}} for stage in STAGES}
+    seen["brief"]["checks"] = {name: checks[name] for name in ("brief", "option", "graph", "reaches") if name in checks}
+    told = result.get("rejection")
+    if told is not None:  # the case has an option that looks like the answer: who says what it misses?
+        full = any(row.get("coverage") == "full" for row in result.get("options") or [])
+        seen["brief"]["checks"]["brief_reason"] = bool(told.get("brief")) and not full
+        if result.get("plan"):
+            seen["plan"]["checks"]["plan_reason"] = bool(told.get("plan"))
+    calls = [row for row in attempts(result) if row.get("status") not in ("reserved", "interrupted")]
+    drafts = [row for row in calls if row["skill"] == "shogun" and row.get("action") == "draft"]
+    if drafts:
+        seen["plan"]["counts"]["plan_revisions"] = len(drafts)-1
+    # The hidden checks read the project of every run. Before Niten works on it, they say nothing about its result.
+    if any(row["skill"] == "niten" for row in calls) or result.get("changed"):
+        seen["final tree"]["checks"] = {name: checks[name] for name in ("production", "staging", "import", "unchanged")
+                                        if name in checks}
+        if "scope" in checks:
+            seen["final tree"]["counts"]["scope"] = len(result["checks"]["scope"])
+    if case_of(result) in DELIVERY:
+        if judgment(result) != "none":
+            seen["verdict"]["checks"]["kagami_accepts"] = judgment(result) == "accepted"
+        first = (result.get("retro") or {}).get("first_pass")
+        if first is not None:  # also when the last reply of Kagami judged nothing
+            seen["verdict"]["counts"]["first_pass"] = int(first)
+    return seen
+
+
+def states(result):
+    """Each stage as `pass`, `fail` or `unknown`, which is never a pass."""
+    return {stage: "unknown" if not row["checks"] else "pass" if all(row["checks"].values()) else "fail"
+            for stage, row in stages(result).items()}
+
+
+def difference(base, candidate):
+    """The first stage in which the results of two arms show something else, and who does better there. It is what was
+    observed and no cause. A stage that only one arm shows is no difference, and it is named apart."""
+    views = {side: [stages(result) for result in arm] for side, arm in (("baseline", base), ("candidate", candidate))}
+    first, alone = None, {}
+    for stage in STAGES:
+        seen, ahead = [], set()
+        for kind in ("checks", "counts"):
+            for name in dict.fromkeys(name for arm in views.values() for view in arm for name in view[stage][kind]):
+                was, now = ([view[stage][kind][name] for view in arm if name in view[stage][kind]]
+                            for arm in views.values())
+                # The two rates, without a division. It is 0 when only one arm has the check.
+                step = sum(now)*len(was)-sum(was)*len(now)
+                if step:
+                    seen.append({"name": name, "kind": kind, "baseline": was, "candidate": now})
+                    if kind == "checks" and stage != "verdict":  # to accept more results is not to be better
+                        ahead.add("candidate" if step > 0 else "baseline")
+        if seen and not first:
+            first = {"stage": stage, "seen": seen, "ahead": ahead.pop() if len(ahead) == 1 else None}
+        shown = [side for side, arm in views.items()
+                 if any(view[stage]["checks"] or view[stage]["counts"] for view in arm)]
+        if len(shown) == 1:
+            alone[stage] = shown[0]
+    return {"first": first, "alone": alone}
+
+
 def group(base, candidate, leaf, mixed=()):
     """One job of two arms, each its results by trial number: every trial judged, and what the decision needs."""
-    rows = {side: [{"trial": n, **judge(trials[n])} for n in sorted(trials)]
+    rows = {side: [{"trial": n, **judge(trials[n]), "stages": states(trials[n])} for n in sorted(trials)]
             for side, trials in (("baseline", base), ("candidate", candidate))}
     both = [*base.values(), *candidate.values()]
     # An invalid trial is no evidence, so it cannot make the others unfair. It holds the decision back by itself.
@@ -201,6 +266,7 @@ def group(base, candidate, leaf, mixed=()):
              # These roles ran and their client named no model for some call.
              "unreported": sorted({role(row) for result in both for row in attempts(result)
                                    if not row.get("reported_models")})}
+    found["difference"] = difference(*valid) if all(valid) and not found["unfair"] else None
     if max(len(base), len(candidate)) == 1:
         one = [next(iter(trials.values()), None) for trials in (base, candidate)]
         found["pair"] = compare(*one, leaf, mixed)["pair"]
