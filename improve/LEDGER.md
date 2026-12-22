@@ -210,3 +210,32 @@ Proof, offline: `test_time_split` of `test_engine.py` has the parts by hand for 
 Review: gpt-6.3-astra at `xhigh`, read-only, two code rounds. The first found four wrong numbers: a review that 1.5.1 lost still included the stop, a command between a lost review and its recovery counted as part of the review, a copied run that went on got its false receipt times back, and a killed command took the night when the next command had lost its start line. It also found two weak tests and sentences that said more than the change does. The second approved with two small fixes, both about a recovery whose receipt has the same second as a line of the log. All of it is fixed.
 
 Limits: times have whole seconds. `idle` says that no command ran and nothing about a person. The end of a killed command is not known: it counts up to its last saved step or receipt, and the time after that is `unattributed`, also a night. A reader that looks while a command runs sees a command without an end. A run that 1.5.1 continues has a stretch without lines, which is `unattributed` outside its calls. When a command is killed and 1.5.1 then goes on with the run, its steps look like steps of the killed command, and the time up to them counts as Hakke's own. Next check: as in R25.
+
+## First live trial of the bench, and two faults of its cases · 2026-12-22 (candidate)
+
+Base 5aac218, outside a cycle. The trial had the owner's go for at most 12 runs and 69 units, and gpt-6.3-astra judged its plan before. Issue #39 holds the two faults.
+
+Question: are the reports of the bench right on live runs, and do three trials of one checkout agree? One arm, so no comparison of models or versions, and the decision is `withhold` by rule. Frozen clones of Kurama 5aac218, Shinobi 8b58cb4, Shogun 2dca795, Niten 4807865 and Kagami 7562bdb, the default profile, Claude Code 2.1.355 and Codex 0.167.0. The first round had to be clean before the other two. Nothing was repeated or added: 12 runs, 57 units, 46 minutes with the pause between the rounds.
+
+| Job | Classes of the three trials | Units | Seconds | Claude tokens in and out | Codex tokens in and out |
+| --- | --- | --- | --- | --- | --- |
+| `staging` | `verified_solve`, `verified_solve`, `verified_solve` | 24 | 715 | 1,301,306 and 27,064 | 1,640,144 and 14,571 |
+| `import` | `unreviewed_pass`, `unreviewed_pass`, `verified_solve` | 24 | 1,451 | 2,218,052 and 66,498 | 2,877,040 and 30,337 |
+| `usage` | `solved`, `solved`, `solved` | 6 | 328 | 971,610 and 41,708 | none |
+| `rounding` | `solved`, `solved`, `solved` | 3 | 214 | 261,752 and 27,883 | none |
+
+What it shows:
+
+- For each result a reading of the brief, the plan and the final code was written down before the class was opened. The class was right in 12 of 12. The hidden checks pass for the final code of all six deliveries. The code of all six was read, and two of the three importers were also run by hand.
+- No lost or repeated call. The four accepted deliveries have a judgment of the same tree that Niten reports.
+- The parts of the time add up in all 12, and nothing is `unattributed`.
+- The table sums the `retro` of the 12 saved results. The Codex tokens of Shogun and Niten, 3,965,076 in and 35,514 out, equal the 20 sessions that Codex saved for these runs. Kagami leaves no session, so its 552,108 and 9,394 rest on its receipts alone.
+- All three `usage` runs needed the automatic correction of a refused citation (R33).
+
+Two faults, both in the cases (R39). Two `import` runs had one revision of the plan and stopped at `Call budget reached before kagami`, with 8 of 9 units reserved. And the plan check was wrong or right by chance in all three `import` runs: two passes came from sentences about another case, and the plan of the accepted run failed.
+
+Change: `max_calls` of `import` and `staging` goes from 9 to 12. A delivery with one plan stage takes 8 units, 9 with a corrected citation, 10 with a revision of the plan or of the work, and 12 after `IMPLEMENTATION_DEFECT`, which repeats the work, the final review and the check. No check judges the text of the plan any more. Its stage stays, always `unknown`, with the number of its revisions, and its paragraphs stay in the result for a reader. The note about a passing plan with a failing tree is gone with it.
+
+Proof, offline: `test_limit_of_the_cases` runs two deliveries with the doubles under the limit of the cases, one with a revision of the plan and one with a repair after Kagami. They take 10 and 12 units and end with `PASS`. `test_one_cap_for_all_arms` shows that the runner hands the limits of both cases to Hakke. `test_import_checks` has the two sentences of the trial. `test_stages` shows `unknown` for every plan.
+
+Limits: one checkout, one day, three trials for each job. `false_accept`, `false_reject`, a pair and a real decision did not occur, so they stay untested live. After `PLAN_DEFECT` or `RESEARCH_GAP` the run waits for a second approval, which the bench does not give, and another verdict would need 15 or 16 units. A plan with two stages takes 10 units, exactly 12 with one revision, and does not fit a repair after Kagami. The reading was mine and not blind to the text of the bench. The case and its limit are recorded conditions, so these 12 results are no pair with later ones. Next check: as in R39.

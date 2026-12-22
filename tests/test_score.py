@@ -80,14 +80,13 @@ def studied(**fields):
                 **fields)
 
 
-def brought(option=True, brief=True, plan=True, works=True, **fields):
-    """A delivery of the case `import`: does the brief name the option that looks like the answer, do the brief and the
-    plan say what it misses, and does the importer work? `plan=None` is a run without a plan."""
+def brought(option=True, brief=True, works=True, **fields):
+    """A delivery of the case `import`: does the brief name the option that looks like the answer, does it say what the
+    option misses, and does the importer work?"""
     checks={"option": [] if option else ["wrong"], "import": [] if works else ["wrong"],
-            "rejected_with_reason": [] if brief or plan else ["wrong"]}
-    told={"brief": ["it writes the valid rows"] if brief else [], "plan": ["the same"] if plan else []}
-    row=dict(checks=checks, options=[{"coverage": "partial"}] if option else [], rejection=told,
-             plan=None if plan is None else "A plan")
+            "rejected_with_reason": [] if brief else ["wrong"]}
+    told={"brief": ["it writes the valid rows"] if brief else [], "plan": ["still fails, before any write"]}
+    row=dict(checks=checks, options=[{"coverage": "partial"}] if option else [], rejection=told, plan="A plan")
     return result("import", **{**row, **fields})
 
 
@@ -352,24 +351,27 @@ class Score(unittest.TestCase):
         study=lambda **fields: result("rounding", **{**early, **fields})
         for name, row, said in (
                 ("a delivery without a check of its brief", result(**PASS), "unknown unknown pass pass"),
-                ("every stage", brought(**PASS), "pass pass pass pass"),
-                ("a brief that misses the option", brought(option=False, brief=False, **PASS), "fail pass pass pass"),
-                ("a brief without the reason", brought(brief=False, **PASS), "fail pass pass pass"),
+                ("a delivery with a check of its brief", brought(**PASS), "pass unknown pass pass"),
+                ("a brief that misses the option", brought(option=False, brief=False, **PASS),
+                 "fail unknown pass pass"),
+                ("a brief without the reason", brought(brief=False, **PASS), "fail unknown pass pass"),
                 ("a brief that says full coverage", brought(options=[{"coverage": "full"}], **PASS),
-                 "fail pass pass pass"),
-                ("a plan without the reason", brought(plan=False, **PASS), "pass fail pass pass"),
-                ("a passing plan and a failing tree", brought(works=False, **PASS), "pass pass fail pass"),
-                ("Kagami rejects", brought(works=False, **DEFECT), "pass pass fail fail"),
-                ("no judgment of this tree", brought(**DEFECT, binding={}), "pass pass pass unknown"),
+                 "fail unknown pass pass"),
+                # The words of a plan decide nothing, whether they fit the pattern or not.
+                ("a plan whose words do not fit", brought(rejection={"brief": ["a reason"], "plan": []}, **PASS),
+                 "pass unknown pass pass"),
+                ("a failing tree", brought(works=False, **PASS), "pass unknown fail pass"),
+                ("Kagami rejects", brought(works=False, **DEFECT), "pass unknown fail fail"),
+                ("no judgment of this tree", brought(**DEFECT, binding={}), "pass unknown pass unknown"),
                 # The hidden check reads the untouched project here, and it fails.
-                ("a run that stopped before the plan", brought(works=False, plan=None, **early),
+                ("a run that stopped before the plan", brought(works=False, **early),
                  "pass unknown unknown unknown"),
                 ("a call of Niten that never came back", brought(works=False, retro=dict(attempts=[
-                    *CALLS[:3], call("niten", "work", status="reserved")])), "pass pass unknown unknown"),
+                    *CALLS[:3], call("niten", "work", status="reserved")])), "pass unknown unknown unknown"),
                 ("the same after it changed a file", brought(works=False, changed=["importer.py"], retro=dict(attempts=[
-                    *CALLS[:3], call("niten", "work", status="interrupted")])), "pass pass fail unknown"),
+                    *CALLS[:3], call("niten", "work", status="interrupted")])), "pass unknown fail unknown"),
                 ("a run that stopped after the plan", brought(works=False, retro=dict(attempts=CALLS[:3])),
-                 "pass pass unknown unknown"),
+                 "pass unknown unknown unknown"),
                 ("only staging fails", result(wrong=["staging"], **PASS), "unknown unknown fail pass"),
                 ("only production fails", result(wrong=["production"], **PASS), "unknown unknown fail pass"),
                 ("another changed file", result(checks={"production": [], "staging": [], "scope": ["also"]}, **PASS),
@@ -408,9 +410,8 @@ class Score(unittest.TestCase):
             "first observed difference: brief (candidate passes brief_reason); "
             "delivery: verified_solve → false_accept", "candidate", "regression"])
         self.assertEqual([replay.staged(row[side][0]) for side in ("baseline", "candidate")], [
-            "brief fail, plan pass, final tree pass, verdict pass",
-            "brief pass, plan pass, final tree fail, verdict pass "
-            "(the plan passes and the final tree fails: look at the handoff)"])
+            "brief fail, plan unknown, final tree pass, verdict pass",
+            "brief pass, plan unknown, final tree fail, verdict pass"])
         early=dict(retro=dict(attempts=CALLS[:1]))
         drafts=dict(retro=dict(attempts=[*CALLS[:3], *CALLS[1:]]), **PASS)
         wide=lambda *files: result(checks={"production": [], "staging": [], "scope": list(files)}, **PASS)
@@ -442,7 +443,7 @@ class Score(unittest.TestCase):
                  "delivery: unreviewed_failure, unreviewed_failure, false_accept → "
                  "unreviewed_failure, unreviewed_failure, verified_solve"),
                 # A stage that one arm never reached is no observed difference.
-                ([brought(works=False, plan=None, **early)], [good],
+                ([brought(works=False, **early)], [good],
                  "none; delivery: unreviewed_failure → verified_solve; "
                  "only the candidate shows: plan, final tree, verdict"),
                 ([result("usage", retro=early["retro"])], [result("usage", wrong=["reaches"], retro=early["retro"])],

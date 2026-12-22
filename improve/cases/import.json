@@ -14,7 +14,7 @@
     "from": "shogun",
     "path": "evals/checks/import/task.md"
   },
-  "max_calls": 9,
+  "max_calls": 12,
   "max_repairs": 1,
   "option": [
     "skip-invalid"

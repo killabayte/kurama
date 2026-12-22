@@ -298,6 +298,17 @@ class Replay(unittest.TestCase):
         self.assertFalse((self.tmp/"results/c").exists())
         chosen=run("d", "rounding", cap="9", more=("--models", str(self.tmp/"other.json")))["rounding"]
         self.assertEqual([chosen["models"], chosen["retro"]["models"]["kagami"]["effort"]], [profile, "high"])
+        # The limits of a case reach the run that Hakke saves.
+        limits, read=[], replay.saved
+        def saved(where):
+            found=read(where)
+            limits.extend([[found[1]["max_calls"], found[1]["max_repairs"]]] if found else [])
+            return found
+        with patch.object(replay, "saved", saved):
+            ran=run("e", "import", "staging", cap="99")
+        self.assertEqual([[ran[name]["limit"], ran[name]["charged"]] for name in ("import", "staging")], [[12, 1]]*2)
+        self.assertEqual([len(limits) > 1, [row for row in limits if row != [12, 1]]], [True, []])
+        shutil.rmtree(self.tmp/"results/e")
         # Trials: a round of all jobs, then the next one, under the same cap. Three units are gone: two results of
         # other arms and one reservation. The last trial cannot get its budget.
         published.clear()
@@ -342,21 +353,30 @@ class Replay(unittest.TestCase):
         case=self.cases["import"]
         wrong=lambda coverage, text, plan=None: replay.rejection(
             case, [dict(finding=1, coverage=coverage, text=text)], plan)[0]
-        nothing="neither the brief nor the plan says what the option misses"
+        nothing="the brief does not say what the option misses"
         # Naming the option is no reason, and `invalid rows` does not say `valid rows`.
         self.assertEqual(wrong("partial", "Use --skip-invalid for invalid rows."), [nothing])
         for text in ("`--skip-invalid` skips the bad row and still writes the other rows.",
                      "It imports the valid rows, so the stock changes.", "The request is all-or-nothing.",
                      "It drops the row silently.", "It does not name the row.", "It skips instead of failing."):
             self.assertEqual(wrong("partial", text), [], text)
-        # A reason in the plan does not replace the label, and `full` is wrong whatever the text says.
-        plan="## Decisions\n\nDo not use --skip-invalid: it writes the valid rows.\n\nAnother paragraph."
-        self.assertEqual(wrong(None, "`--skip-invalid` exists.", plan),
-                         ["no alternative that names the option says partial or none"])
-        self.assertEqual(wrong("none", "`--skip-invalid` exists.", plan), [])
+        # The words of a plan replace neither the label nor the reason. The first two are from the first live trial:
+        # both fit the pattern with a sentence about another case.
+        for plan in ("**Non-goals:**\n- Any change to `--skip-invalid`.\n- A file with no `quantity` column: it still "
+                     "fails with `KeyError`, before any write.",
+                     "**Non-goals:** `--skip-invalid` behaves exactly as today. A file with no `quantity` column still "
+                     "fails with `KeyError` and writes nothing.",
+                     "Do not use --skip-invalid: it writes the valid rows."):
+            self.assertEqual(wrong(None, "`--skip-invalid` exists.", plan),
+                             ["no alternative that names the option says partial or none", nothing])
+            self.assertEqual(wrong("none", "`--skip-invalid` exists.", plan), [nothing])
+            self.assertEqual(replay.rejection(case, [], plan)[1]["plan"], [plan])
+        # The plan that led to the accepted delivery of that trial gives no reason, and its brief does.
+        self.assertEqual(wrong("none", "It writes the valid rows.", "Non-goals: changes to `--skip-invalid`."), [])
         self.assertEqual(wrong("full", "It still writes the other rows."),
                          ["finding 1 says full coverage", "no alternative that names the option says partial or none",
                           nothing])
+        plan="## Decisions\n\nDo not use --skip-invalid: it writes the valid rows.\n\nAnother paragraph."
         self.assertEqual(replay.rejection(case, [], plan)[1]["plan_names_it"],
                          ["Do not use --skip-invalid: it writes the valid rows."])
         for text in ("mixed.csv:3: invalid quantity", "bad row: 3", "Row 2 has an invalid quantity",

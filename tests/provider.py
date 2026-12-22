@@ -106,6 +106,8 @@ if "--json-schema" in args:
         event("shogun")
         assert arg("--effort") == "high"
         plan="## Stage 1: Set readiness\nCheck: read values. Expect: enabled.\n"
+        if "CHECK-01" in prompt:
+            plan=plan.replace("read values", "read values.yaml")
         if os.getenv("TWO"):
             plan += "## Stage 2: Document it\nCheck: read documentation. Expect: accurate.\n"
         data=dict(plan=plan, message="Final draft", requests=[])
@@ -147,6 +149,12 @@ else:
                 ghost.unlink()
         else:
             event("review-plan")
+            gap=fixture/"revise"  # once: the plan goes back to its author
+            if gap.exists():
+                data["findings"]=[dict(id="CHECK-01", level="major", detail="Name the file that the check reads")]
+                gap.unlink()
+            elif "CHECK-01" in prompt:
+                data["resolved"]=[dict(id="CHECK-01", reason="The plan names it")]
     else:
         assert 'model_reasoning_effort="max"' in args
         thread="00000000-0000-0000-0000-000000000001"
