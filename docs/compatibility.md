@@ -1,0 +1,177 @@
+# Compatibility of the seven projects
+
+Where a project's CI uses siblings, it pins their commits. This check takes one commit of each of the seven projects and runs their offline tests against each other. Every model is a simulated client. The check says whether the handoffs work together. It says nothing about model quality, provider access or a real browser.
+
+## Procedure
+
+You need Bash, Git, Make and Python 3.12. Work in a new empty directory whose full path has no space. The clones and the one package install use the network. The tests do not.
+
+1. Fix the set. Resolve the seven `main` branches once. To repeat a recorded set, write its rows into `set.txt` instead, one `name SHA` per line.
+
+```sh
+for r in kurama shogun niten shinobi kagami tengu omokage; do
+  echo "$r $(git ls-remote https://github.com/killabayte/$r refs/heads/main | cut -f1)"
+done > set.txt
+date -u +%FT%TZ > resolved
+```
+
+2. Prepare clean checkouts, one Python environment with Omokage's packages and one without, and two traps. A trap stands in for `claude` or `codex` where a test forgets its simulated client. It records the name and fails.
+
+```sh
+W=$PWD; mkdir family bare home tmp logs traps
+while read -r r sha; do
+  git clone -q https://github.com/killabayte/$r family/$r && git -C family/$r checkout -q --detach $sha
+  test $r = omokage || ln -s "$W/family/$r" bare/$r
+done < set.txt
+python3.12 -m venv with-omokage && with-omokage/bin/python -m pip install -q -r family/omokage/requirements.txt
+python3.12 -m venv without-omokage
+for c in claude codex; do
+  printf '#!/bin/sh\necho %s >> "%s/traps/hits"\nexit 97\n' $c "$W" > traps/$c; chmod +x traps/$c
+done
+{ uname -sr; git --version; make --version | head -1; with-omokage/bin/python --version; with-omokage/bin/python -m pip freeze; } > versions
+```
+
+3. Run the registry check and every offline suite. On macOS, first run the `net` lines to deny every external address to the tests. Localhost stays open, because Shinobi's tests start a local server. Keep the computer awake: a memory check expires after 15 minutes, so a long sleep in the middle of `test_memory` can fail it. Elsewhere leave `net` empty: the simulated clients and the traps still hold.
+
+```sh
+net=
+```
+
+```sh
+printf '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "localhost:*"))' > net.sb
+net="sandbox-exec -f $W/net.sb"
+```
+
+```sh
+job() {  # job NAME ENVIRONMENT PROJECT COMMAND...
+  local name=$1 python=$2 project=$3; shift 3
+  (cd "$W/family/$project" && env -i HOME="$W/home" TMPDIR="$W/tmp" LANG=en_US.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
+    PATH="$W/$python/bin:$W/traps:/usr/bin:/bin" $net "$@") > "$W/logs/$name" 2>&1
+  echo $? > "$W/logs/$name.exit"
+}
+F="FAMILY=$W/family"
+(job registry with-omokage kurama python3 .claude/skills/add-skill/scripts/family.py check --family "$W/family"
+ job kurama with-omokage kurama make test-family "$F"; job shogun with-omokage shogun make test) &
+(job omokage with-omokage omokage make test-family "$F"; job niten with-omokage niten make test-family "$F") &
+(job niten-callers with-omokage niten make test-callers "$F"; job shinobi with-omokage shinobi make test-family "$F") &
+(job shinobi-callers with-omokage shinobi make test-callers "$F"; job kagami with-omokage kagami make test-family "$F") &
+(job kurama-bare without-omokage kurama make test-family "FAMILY=$W/bare"; job tengu with-omokage tengu make test-family "$F") &
+job kagami-callers with-omokage kagami make test-callers "$F" &
+wait
+```
+
+4. Judge the result. The block prints one line per problem and then `BASELINE PASS` or `FAIL`.
+
+```sh
+bad=0; no() { echo "problem: $*"; bad=1; }
+ends() {  # ends JOB SUMMARY: the job exited with 0, and its suites ended with exactly these lines
+  test "$(cat "logs/$1.exit")" = 0 || no "$1 failed"
+  test "$(grep -E '^(OK|FAILED|NO TESTS)' "logs/$1" | paste -sd, -)" = "$2" || no "$1 did not end with $2"
+}
+for n in kurama shogun niten shinobi kagami tengu; do ends $n "OK"; done
+ends omokage "OK,OK"
+# One skip, the memory test, where Omokage is not there or not linked.
+for n in kurama-bare niten-callers shinobi-callers; do ends $n "OK (skipped=1)"; done
+ends kagami-callers "OK,OK (skipped=1)"
+grep -q "^test_memory .*skipped 'Needs an Omokage" logs/kurama-bare || no "the run without Omokage had it"
+passed() {  # passed JOB TEST: ok on the line of the test, or on the next one when the test has a description
+  awk -v t="$2" '/^test_[A-Za-z0-9_]+ \(/ {h = 0; if ($1 == t) {h = NR; n++}}
+    h && NR <= h + 1 && / \.\.\. ok$/ {ok++; h = 0} END {exit !(n && ok == n)}' "logs/$1"
+}
+need() { local n=$1 t; shift; for t in "$@"; do passed $n $t || no "$n has no passing $t"; done; }
+need kurama test_graph test_graph_off test_graph_fails test_refused_credential_file test_refused_private_path \
+  test_refused_twice test_refused_within_limits test_refused_then_interrupted test_reuse_stop test_gate_and_drift \
+  test_all test_conflict test_repair test_interruption test_rejected_final_review test_loop test_blocked test_memory
+need omokage test_memory
+need niten test_real_shogun_handoff test_provider_errors_resume_staleness_and_role_selection \
+  test_rejected_reply_records_nothing_and_the_review_repeats
+need kagami test_blind_then_inspect test_only_the_accepted_final_notes_reach_turn_two
+grep -q '^Seven pins' logs/tengu || no "Tengu did not see seven projects"
+test "$(cat logs/registry.exit)" = 0 && python3 - <<'PY' || no "the registry is incomplete, dirty or saw another set"
+import json, sys
+seen = json.load(open("logs/registry"))
+want = dict(line.split() for line in open("set.txt"))
+got = {name: row["revision"] for name, row in seen["projects"].items() if row["state"] == "present" and not row["dirty"]}
+sys.exit(not (seen["complete"] is True and got == want and len(want) == 7))
+PY
+while read -r r sha; do
+  head=$(git -C family/$r rev-parse HEAD) && test "$head" = "$sha" && dirt=$(git -C family/$r status --porcelain) \
+    && test -z "$dirt" || no "$r is not a clean checkout of $sha"
+done < set.txt
+test ! -e traps/hits || no "a test called a real client name"
+test $bad = 0 && echo "BASELINE PASS: browser evidence is not covered" || { echo FAIL; false; }
+```
+
+`BASELINE PASS` allows no release and moves no pin. That needs Niten [#12](https://github.com/killabayte/niten/issues/12) in the set, its tests in the `need` lines and a run that shows how a real executor handles a browser check.
+
+A missing or skipped test is a problem, never a pass. When a job fails, first look for `ModuleNotFoundError` or a missing command in its log: that is the setup, not the projects. Otherwise name the project that owns the failing handoff and the one test that shows it. Keep the logs private: they hold local paths and run IDs. A changed SHA makes the results of every job that uses that project void. Each project moves its CI pins in its own pull request.
+
+### Prove that the check can fail
+
+Break one handoff in a copy and run the delivery test against it. Here Niten stops reporting the digest of its accepted result. The block must print `caught`.
+
+```sh
+mkdir broken
+for r in kurama shogun shinobi kagami tengu omokage; do ln -s "$W/family/$r" broken/$r; done
+cp -R family/niten broken/niten
+sed 's/result_sha256=/result_sha=/' family/niten/skills/niten/scripts/niten.py > broken/niten/skills/niten/scripts/niten.py
+job broken with-omokage kurama env TEST_FAMILY="$W/broken" python3 -m unittest -v tests.test_pipeline.Pipeline.test_all
+test "$(cat logs/broken.exit)" = 1 && grep -q '^FAIL: test_all ' logs/broken \
+  && grep -q 'Kagami receipt cannot be matched to this result' logs/broken && echo caught
+```
+
+## Scenarios
+
+| Scenario | Shown by | What it does not show |
+| --- | --- | --- |
+| Research with the graph on, off and unavailable | Kurama `test_graph`, `test_graph_off`, `test_graph_fails` | Whether a live researcher asks the graph |
+| One automatic correction of a refused citation, no call beyond the budget, retries counted apart | Kurama `test_refused_credential_file`, `test_refused_private_path`, `test_refused_twice`, `test_refused_within_limits`, `test_refused_then_interrupted` | |
+| An existing solution ends as `stopped`, with no edit and no acceptance | Kurama `test_reuse_stop` | |
+| A change needs an approved Shogun plan, Niten and an independent Kagami check | Kurama `test_gate_and_drift`, `test_all`. Niten `test_real_shogun_handoff`. Kagami `test_blind_then_inspect` | |
+| Clarification, repair, resume | Kurama `test_conflict`, `test_repair`, `test_interruption` | `test_conflict` ends where the run waits for a new approval, not at a delivery |
+| An invalid or negative verdict blocks acceptance | Kurama `test_rejected_final_review`, `test_loop`, `test_blocked`. Niten `test_rejected_reply_records_nothing_and_the_review_repeats`, `test_provider_errors_resume_staleness_and_role_selection` | Whether a live reviewer still sends such a reply |
+| Stale browser evidence is recognizable | No test. Pending [Niten #12](https://github.com/killabayte/niten/issues/12). Kagami `test_only_the_accepted_final_notes_reach_turn_two` shows only that the notes belong to the accepted review | The notes in all tests are invented. No browser runs |
+| `retro` reports outcome and usage | Kurama `test_all`, `test_reuse_stop`, `test_repair` | |
+| Tengu sees all seven projects without a review | Tengu `tests/family.py` | |
+| Memory with Omokage, and the same path without it | Kurama `test_memory`, and the job `kurama-bare` | |
+
+## Report of 2026-12-21: baseline
+
+**Every offline suite passes on the seven commits below. This is a baseline, not the gate for a release.** Niten [#12](https://github.com/killabayte/niten/issues/12) was open. After it lands, the check runs again on the new set, and this report cannot stand in for it.
+
+The branches were resolved at 22:54:33 UTC, and the last job ended at 22:58:27 UTC. The `net` rule for macOS was on.
+
+| Project | Commit |
+| --- | --- |
+| Kurama | `97769b7794432d57244e5ce692175e4cd5c64f14` |
+| Shogun | `9d6b91449fb8a08c46121c82b5329f63b8162472` |
+| Niten | `6521c5f63ca2cbb4aa86a6eeea34938759905185` |
+| Shinobi | `a21dc5e4b7c9300b86de3d2cfff14052468a77d2` |
+| Kagami | `7562bdbbcc6c895023ad0056e6cf8ef6330ea788` |
+| Tengu | `34c261ab5f873f65864b281f7b1d5c0103c5bd7e` |
+| Omokage | `aebb0c7413864d76245b1879139b5e1e5fd362bc` |
+
+Darwin 27.0.0, Python 3.12.16, Git 2.54.0, GNU Make 3.81, cryptography 51.0.1, cffi 2.1.1, pycparser 3.12.
+
+| Job | Command | Tests | Result |
+| --- | --- | --- | --- |
+| `registry` | `family.py check` | | Complete, seven commits as above, nothing stale, no checkout behind a pin |
+| `shogun` | `make test` | 47 | Pass, no skip |
+| `kurama` | `make test-family` | 57 | Pass, no skip, `test_memory` ran |
+| `niten` | `make test-family` | 23 | Pass, no skip |
+| `shinobi` | `make test-family` | 66 | Pass, no skip |
+| `kagami` | `make test-family` | 30 | Pass, no skip |
+| `tengu` | `make test-family` | 7 | Pass, no skip, seven pins |
+| `omokage` | `make test-family` | 12 and 57 | Pass, no skip, `test_memory` ran |
+| `niten-callers` | `make test-callers` | 57 | Pass, 1 skip |
+| `shinobi-callers` | `make test-callers` | 57 | Pass, 1 skip |
+| `kagami-callers` | `make test-callers` | 66 and 57 | Pass, 1 skip |
+| `kurama-bare` | `make test-family` without Omokage | 57 | Pass, 1 skip |
+
+- **Skips.** The four skips are `test_memory`. It needs Omokage, and three `test-callers` targets do not link it. These targets do not print test names, so there the name follows from the same suite in `kurama-bare`. No skip hides a scenario: the test ran in `kurama` and `omokage`.
+- **Judgement.** `BASELINE PASS`. At first the block printed `FAIL`, because it missed the result of `test_rejected_final_review`: that test has a description, so its result is on the next line. The block above is corrected and judged the same logs.
+- **Open scenario.** Stale browser evidence is not recognizable by contract. This is missing work, not a regression. Owner: Niten #12, with Kurama's instructions to the lead in `hakke/clients.py`.
+- **Control.** CI on Kurama `97769b7` [passed](https://github.com/killabayte/kurama/actions/runs/50916475237) with its pins: Shogun `9cda032`, Niten `a037aef`, Shinobi `1b1bc96`, Kagami `7562bdb`, Omokage `8caf183`. No pin changed.
+- **The check can fail.** With Niten's `result_sha256` renamed in a copy, `test_all` fails: Kurama pauses at `needs_input` with `Kagami receipt cannot be matched to this result`.
+- **Isolation.** External addresses were denied, and no trap was hit. No live model call, release or external write was part of the run.
+- **Blockers.** None in the handoffs that the tests cover.
