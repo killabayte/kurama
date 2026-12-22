@@ -272,3 +272,17 @@ Decision: DEFER the verification skill. The pilot did not demonstrate an improve
 Found on the way: `expires` in Omokage's personal store is the lifetime of the fact. A document's date belongs in `value`, and without `confirmed: true` the fact is not recalled.
 
 Limits: one run for each scan and prompt, one model, one clean layout, and sessions that could only read. Scan 02 had a hint of the order that the protocol forbids, so a corrected scan got the last two runs. Claude first judged 04 as a pass and the whole as REJECT. Astra scored the replies again and corrected both. Whether a session with more tools saves or schedules something before a confirmation is not tested. The new sentences of step 4 had no live run. Next check: the walkthrough of #46 uses them.
+
+## When an approved plan goes to Skill Creator · 2026-12-22 (candidate)
+
+Base b6fe683, outside a cycle. gpt-6.3-astra designed the piece and reviewed it. Issue #45.
+
+Question: does an integration of the upstream Skill Creator earn its maintenance?
+
+What we read at `anthropics/skills` b9e19e6: its scope interview can repeat decisions in an approved plan. It can use subagents to grade drafts. With the settings we examined, description optimization can take 300 `claude -p` calls. Drafting a skill under `.claude/skills` would put its sibling workspace inside the repository. We ran `quick_validate.py` on the nine family skills. Seven failed because the validator rejects one or more of `disallowed-tools`, `disable-model-invocation`, `effort` and `model`. Kagami, Kurama, Tengu and `/add-skill` use `disallowed-tools` to restrict editing.
+
+Decision: no integration. One reference with a worked example and one link from step 6 of `/add-skill`. It says when the tool saves work, what to give the author, which limits to keep, what comes back to Niten and what Kagami checks on its own. Without the tool the same checks work by hand. No adapter, script, pinned copy, installer line or row in `family.json`.
+
+Proof: we worked through the fictional requests on paper. The expected decisions follow from the supplied notices and the scope of the skill.
+
+Limits: we did not run a live authoring session or the ten trials. We have no observed evidence that Skill Creator follows this brief or that the example skill improves decisions. Next check: the first real plan that delivers a skill. Record which parts of the upstream workflow the author had to switch off by hand.

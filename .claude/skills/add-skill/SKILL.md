@@ -59,3 +59,5 @@ For EXTEND, CREATE or a missing adapter in COMPOSE, show [handoff.md](templates/
 In Request and Clarifications, use only the owner's words or their exact English translation. After a translation, add only “(Translated from \<language\> by \<translator\>.)” Put any explanation in Background, outside the quoted assessment. Request and Clarifications alone must make the approved work and its limits clear. If approval depends on a label such as “option B”, ask the owner to name the work. Ask for a safe restatement if needed to keep private data out.
 
 Quote every line of each clarification and of the unchanged assessment with `> `. Leave Open questions empty when none remain. Show the complete handoff once for the owner to save. Start nothing. [handoff-example.md](references/handoff-example.md) is a complete one for a fictional pair of projects.
+
+[Optional authoring guidance](references/authoring.md) is for the implementer after the owner authorizes a reviewed plan.
