@@ -2,8 +2,8 @@
 """Run the cases in improve/cases with one Kurama checkout, live, and compare two such runs.
 
     python3 improve/replay.py run --kurama CHECKOUT --arm NAME [--models FILE] [--family DIR] [--only JOB ...]
-                                  [--cap UNITS]
-    python3 improve/replay.py compare BASELINE CANDIDATE [--vary LEAF] [--json]
+                                  [--trials N] [--cap UNITS]
+    python3 improve/replay.py compare BASELINE CANDIDATE [--vary LEAF] [--json | --summary]
 
 A job builds a small project in a temporary folder from a sibling's fixture, without that fixture's brief, context
 and expected answers, and drives `kurama.py` of CHECKOUT as an operator would: `research`, or `run` to the first
@@ -13,15 +13,16 @@ figures come from `retro ID`.
 Every job makes live model calls and none runs in CI. `--cap` bounds the call units of all arms in the results
 folder together, also for arms that run at the same time. A job reserves its whole budget in a `.running` file
 before its first call and is charged what Hakke reserved for calls, read from the run's own state. A job that
-cannot get its whole budget is recorded as not run. A job runs once: a repeated command skips a job that has a
-result or a reservation, and a failed, unfinished or crashed run is a result too. A reservation that a killed
-runner left keeps its units: delete the file only when you know what the run spent.
+cannot get its whole budget is recorded as not run. `--trials N` runs all jobs N times, round after round, with one
+file for each trial. A trial runs once: a repeated command skips a trial that has a result or a reservation, and a
+failed, unfinished or crashed run is a result too. A reservation that a killed runner left keeps its units: delete
+the file only when you know what the run spent.
 
 The sessions use your Claude Code and Codex configuration, like a run of your own, and are not in a sandbox: the
 Niten lead may run `python3` and read-only Git commands in the temporary project. Results go to the git-ignored
 improve/private/replay/. One run per job shows that a path works and what it cost. It supports no claim about
-quality. The patterns of the checks see words and not their meaning: read the saved brief and plan before you rely
-on a pass.
+quality, and three trials for each job are a screening minimum. The patterns of the checks see words and not their
+meaning: read the saved brief and plan before you rely on a pass.
 
 `compare` gives each result a class (improve/score.py) and each pair a verdict on quality alone. The outcome checks of
 the case decide whether a result passes. Other failed checks only show. A delivery joins that with Kagami's judgment
@@ -41,6 +42,12 @@ Two results are a pair when they differ in one declared setting and in nothing e
 revisions.kurama` (the default), `models.shogun.model`, `models.kagami.effort`, `clients.codex` and so on. Give both
 arms the same `--models FILE` when their checkouts ask for different models. `requested, not reported` names the roles
 whose client did not say which model ran.
+
+The decision uses the classes alone. `do not switch`: on a job with the same valid trials in both arms the candidate
+has a `false_accept` and the baseline has none, or it has at least two fewer credited trials (`verified_solve` or
+`solved`). `withhold`: the arms are no pair, or the evidence is incomplete, close or silent about the varied setting.
+`no regression observed`: otherwise. It names the jobs that it rests on and never says "switch". `--summary` prints a
+table without any text of a model, a client or a project, for a public record.
 """
 import argparse
 import contextlib
@@ -455,75 +462,151 @@ def run_job(job, name, case, graph, kurama, family, arm, limit, models=None):
 
 
 def figures(result):
-    """One line of a comparison: what failed and what the run used. `?` is unknown."""
+    """What a result used, in numbers. None is unknown."""
     retro = result.get("retro") or {}
     def total(client, key):
         cells = [skill[client][key] for skill in retro.get("skills", []) if client in skill]
         known = [cell["value"] for cell in cells if cell["measured"]]
-        return f"{sum(known):,}" if known else "?"
-    usd = [skill["usd"] for skill in retro.get("skills", [])]
-    paid = [cell["value"] for cell in usd if cell["measured"]]
+        return sum(known) if known else None
+    paid = [skill["usd"]["value"] for skill in retro.get("skills", []) if skill["usd"]["measured"]]
     calls = retro.get("time", {}).get("call_seconds", {})
     asked = [row["graph"] for row in retro.get("attempts", []) if row.get("graph")]
     failed = [f"{check}: {text}" for check, wrong in result["checks"].items() for text in wrong]
     data = {"outcome": retro.get("outcome") or result.get("skipped") or "no retrospective", "failed": failed,
-            "units": result.get("charged"), "repairs": retro.get("counts", {}).get("repairs"),
-            "revisions": retro.get("counts", {}).get("revisions"),
+            "units": result.get("charged"), "first_pass": retro.get("first_pass"),
+            "repairs": retro.get("counts", {}).get("repairs"), "revisions": retro.get("counts", {}).get("revisions"),
             "wall_s": retro.get("time", {}).get("wall_seconds"), "call_s": calls.get("value"),
             "claude_in": total("claude", "input_tokens"), "claude_out": total("claude", "output_tokens"),
             "codex_in": total("codex", "input_tokens"), "codex_out": total("codex", "output_tokens"),
-            "usd": f"{sum(paid):.2f} (Claude calls of Hakke only)" if paid else "?",
+            "usd": sum(paid) if paid else None,  # the Claude calls of Hakke only
             "graph": f"{sum(a['questions'] for a in asked)} asked, {sum(a['answered'] for a in asked)} answered"
                      if asked else "-"}
     if "brief" in result["checks"]:
         # A consumer is a file here: two missing lines of one file are one missed file. No brief, no count.
         lost = [text.split(" in ")[-1] for text in result["checks"]["brief"] if text.startswith("does not cite")]
         known = "seals no brief" not in result["checks"]["brief"]
-        data.update(missing_citations=len(lost) if known else "?", missed_files=len(set(lost)) if known else "?")
+        data.update(missing_citations=len(lost) if known else None, missed_files=len(set(lost)) if known else None)
     return data
+
+
+SPENT = {"units": "units", "wall_s": "seconds", "call_s": "seconds in calls", "claude_in": "Claude tokens in",
+         "claude_out": "Claude tokens out", "codex_in": "Codex tokens in", "codex_out": "Codex tokens out",
+         "usd": "USD of Hakke's Claude calls"}
+
+
+def total(trials, key):
+    """The sum over the trials of one job and arm. `?` is unknown, and a partial sum says how many trials it holds."""
+    known = [row["figures"][key] for row in trials if isinstance(row["figures"][key], (int, float))]
+    if not known:
+        return "?" if trials else "-"
+    return f"{round(sum(known), 2):,}"+(f" ({len(known)} of {len(trials)})" if len(known) < len(trials) else "")
+
+
+def table(report):
+    """One line for each job and arm. Only names and numbers of the runner's own: a published summary uses it too."""
+    lines = [["job", "arm", "trials", "credited", "first passes", "repairs", "revisions", "exercised"]]
+    for job, row in report["jobs"].items():
+        for side in ("baseline", "candidate"):
+            passes = [trial["figures"]["first_pass"] for trial in row[side]
+                      if trial["figures"]["first_pass"] in (True, False)]
+            lines.append([job, side, ", ".join(trial["class"] for trial in row[side]) or "not run",
+                          f"{row['credited'][side]} of {len(row[side])}",
+                          f"{sum(passes)} of {len(passes)}" if passes else "-", total(row[side], "repairs"),
+                          total(row[side], "revisions"), "yes" if row["exercised"] else "no"])
+    return lines
+
+
+def verdict(decision):
+    """The decision in lines."""
+    names = lambda jobs: ", ".join(jobs) or "none"
+    return [f"decision: {decision['decision']}", *("- "+text for text in decision["why"]),
+            f"- rests on: {names(decision['rests_on'])}. Says nothing: {names(decision['silent'])}.",
+            "- "+decision["note"]]
+
+
+def summary(report):
+    """A Markdown table for the ledger, from an allowlist: job names, classes, counts, names of checks, units, seconds,
+    tokens and the decision. No text that a model, a client or a project wrote, no value of a setting and no path. It
+    takes the job names as the runner saved them: do not publish a result file that someone edited."""
+    head, *lines = table(report)
+    keys = ("units", "wall_s", "claude_in", "claude_out", "codex_in", "codex_out")
+    rows = [head+["failed checks", *(SPENT[key] for key in keys)]]
+    for line in lines:
+        trials = report["jobs"][line[0]][line[1]]
+        failed = {check for trial in trials for checks in trial["failed"].values() for check in checks}
+        rows.append(line+[", ".join(sorted(failed & set(score.KINDS))) or "none",
+                          *(total(trials, key) for key in keys)])
+    rows.insert(1, ["---"]*len(rows[0]))
+    first, *rest = verdict(report["decision"])
+    return "\n".join([f"Varied: `{report['vary']['leaf']}`", "", *("| "+" | ".join(row)+" |" for row in rows), "",
+                      first.capitalize(), "", *rest])
 
 
 def describe(row):
     """One judged result in a few words."""
-    if not row:
-        return "not run"
     lacks = f" (no {', '.join(row['missing'])} check)" if row["missing"] else ""
     return row["class"]+lacks+(f" (verdict {row['verdict'] or 'none'}, judgment {row['judgment']}, binding "
                                f"{row['binding']})" if "binding" in row else "")
 
 
-def compare(results, base, candidate, leaf="revisions.kurama", as_json=False):
-    """Each job of two arms: the classes, the verdict on the pair, the failed checks by kind, then what it cost."""
+def load(folder):
+    """The results of an arm by job and trial. A result without a number is the first trial."""
+    rows = {}
+    for path in sorted(folder.glob("*.json")):
+        result = json.loads(path.read_text())
+        rows.setdefault(result["job"], {})[result.get("trial", 1)] = result
+    return rows
+
+
+def compare(results, base, candidate, leaf="revisions.kurama", form="text"):
+    """Two arms: a table by job, each trial with its failed checks by kind, the decision, then what the arms used."""
     arms = {"baseline": base, "candidate": candidate}
-    rows = {side: {path.stem: json.loads(path.read_text()) for path in sorted((results/arm).glob("*.json"))}
-            for side, arm in arms.items()}
+    rows = {side: load(results/arm) for side, arm in arms.items()}
     report = score.arms(*rows.values(), leaf)
-    for side in arms:
-        for job, result in rows[side].items():
-            report["jobs"][job][side]["figures"] = {key: value for key, value in figures(result).items()
-                                                    if key != "failed"}
-    if as_json:
-        return print(json.dumps({"arms": arms, **report}, indent=2, ensure_ascii=False))
-    print(f"{leaf}: "+" → ".join(", ".join(report["vary"][side]) or "?" for side in arms))
     for job, row in report["jobs"].items():
-        pair, sides = row["pair"], {side: row[side] for side in arms}
+        for side in arms:
+            for trial in row[side]:
+                trial["figures"] = {key: value for key, value in figures(rows[side][job][trial["trial"]]).items()
+                                    if key != "failed"}
+    if form == "json":
+        return print(json.dumps({"arms": arms, **report}, indent=2, ensure_ascii=False))
+    if form == "summary":
+        return print(summary(report))
+    print(f"{leaf}: "+" → ".join(", ".join(report["vary"][side]) or "?" for side in arms)+"\n")
+    lines = table(report)
+    width = [max(len(line[i]) for line in lines) for i in range(len(lines[0]))]
+    print("\n".join("  ".join(cell.ljust(size) for cell, size in zip(line, width)).rstrip() for line in lines))
+    for job, row in report["jobs"].items():
         print(f"\n{job}")
-        for side, judged in sides.items():
-            print(f"  {side}{'' if arms[side] == side else ' '+arms[side]}: {describe(judged)}")
-        print(f"  pair: {pair['verdict']} (" + ("; ".join(pair["why"]) if "why" in pair else pair["to"]
-              if pair["from"] == pair["to"] else f"{pair['from']} → {pair['to']}")+")")
-        if pair.get("unreported"):
-            print(f"  requested, not reported: {', '.join(pair['unreported'])}")
-        for side, judged in sides.items():
-            for kind, checks in (judged or {}).get("failed", {}).items():
-                for check, wrong in checks.items():
-                    print("\n".join(f"  {side} failed {kind} {check}: {text}" for text in wrong))
-            if judged and "note" in judged:
-                print(f"  {side}: {judged['note']}")
-        used = {side: (judged or {}).get("figures", {}) for side, judged in sides.items()}
-        print("  used, not in the verdict: "+", ".join(
-            f"{key} {used['baseline'].get(key, '-')} → {used['candidate'].get(key, '-')}"
-            for key in {**used["baseline"], **used["candidate"]}))
+        for side, arm in arms.items():
+            for trial in row[side]:
+                data = trial["figures"]
+                seen = "" if data["graph"] == "-" else f", graph {data['graph']}"
+                if data.get("missing_citations") is not None:
+                    seen += f", {data['missing_citations']} citations missing in {data['missed_files']} files"
+                print(f"  {side} {trial['trial']}{'' if arm == side else ' ('+arm+')'}: {describe(trial)}, ended "
+                      f"{data['outcome']}{seen}")
+            if not row[side]:
+                print(f"  {side}{'' if arm == side else ' ('+arm+')'}: not run")
+        pair = row.get("pair")
+        if pair:
+            print(f"  pair: {pair['verdict']} (" + ("; ".join(pair["why"]) if "why" in pair else pair["to"]
+                  if pair["from"] == pair["to"] else f"{pair['from']} → {pair['to']}")+")")
+        elif row["unfair"]:
+            print(f"  not a pair: {'; '.join(row['unfair'])}")
+        if row["unreported"]:
+            print(f"  requested, not reported: {', '.join(row['unreported'])}")
+        for side in arms:
+            for trial in row[side]:
+                for kind, checks in trial["failed"].items():
+                    for check, wrong in checks.items():
+                        print("\n".join(f"  {side} {trial['trial']} failed {kind} {check}: {text}" for text in wrong))
+                if "note" in trial:
+                    print(f"  {side} {trial['trial']}: {trial['note']}")
+    print("\n"+"\n".join(verdict(report["decision"]))+"\n\nused, not in the decision")
+    for job, row in report["jobs"].items():
+        print(f"  {job}: "+", ".join(f"{text} {total(row['baseline'], key)} → {total(row['candidate'], key)}"
+                                     for key, text in SPENT.items()))
 
 
 @contextlib.contextmanager
@@ -551,16 +634,21 @@ def main():
     run.add_argument("--models", type=Path, help="the model profile of this arm (default: the checkout's models.json)")
     run.add_argument("--family", type=Path, default=HERE.parents[1], help="the folder of the sibling clones")
     run.add_argument("--only", action="append", help="run only this job (repeatable)")
+    run.add_argument("--trials", type=int, choices=range(1, 10), default=1, metavar="N", help="run every job N times")
     run.add_argument("--cap", type=int, default=45, help="call units for all arms in the results folder together")
     pair = commands.add_parser("compare")
     pair.add_argument("baseline")
     pair.add_argument("candidate")
     pair.add_argument("--vary", choices=score.LEAVES, default="revisions.kurama", metavar="LEAF",
                       help="the one setting that the arms may differ in (default: %(default)s)")
-    pair.add_argument("--json", action="store_true", help="print the same as JSON")
+    form = pair.add_mutually_exclusive_group()
+    form.add_argument("--json", action="store_const", const="json", default="text", dest="form",
+                      help="print the same as JSON")
+    form.add_argument("--summary", action="store_const", const="summary", dest="form",
+                      help="print a Markdown table that can be published")
     args = parser.parse_args()
     if args.command == "compare":
-        return compare(args.results, args.baseline, args.candidate, args.vary, args.json)
+        return compare(args.results, args.baseline, args.candidate, args.vary, args.form)
     if os.getenv("CLAUDE_CODE_SAFE_MODE", "").lower() not in ("", "0", "false"):
         parser.exit(2, "replay.py: Claude Code's safe mode loads no graph tool. Unset CLAUDE_CODE_SAFE_MODE.\n")
     if not re.fullmatch(r"[\w.-]+", args.arm) or args.arm in (".", ".."):
@@ -580,32 +668,34 @@ def main():
         parser.exit(2, f"replay.py: unknown job {', '.join(unknown)}; choose from {', '.join(jobs)}\n")
     out = args.results/args.arm
     out.mkdir(parents=True, exist_ok=True)
-    for job, (name, case, graph) in jobs.items():
-        if args.only and job not in args.only:
-            continue
-        path, limit = out/f"{job}.json", case["max_calls"]
+    wanted = [(trial, job) for trial in range(1, args.trials+1) for job in jobs if not args.only or job in args.only]
+    for trial, job in wanted:
+        name, case, graph = jobs[job]
+        label = job if trial == 1 else f"{job}.{trial}"
+        path, limit = out/f"{label}.json", case["max_calls"]
         held = path.with_suffix(".running")
         with hold(args.results):
             if path.is_file() or held.is_file():
-                print(f"{job}: has a result or a reservation, skipped")
+                print(f"{label}: has a result or a reservation, skipped")
                 continue
             spent = (sum(json.loads(found.read_text())["charged"] for found in args.results.glob("*/*.json"))
                      + sum(int(found.read_text()) for found in args.results.glob("*/*.running")))
             if args.cap-spent < limit:
                 # A smaller budget than its counterpart's would be no pair: the job is recorded as not run.
-                result = {"job": job, "arm": args.arm, "graph": graph, "limit": limit, "charged": 0, "steps": [],
+                result = {"job": job, "trial": trial, "arm": args.arm, "graph": graph, "limit": limit, "charged": 0,
+                          "steps": [],
                           "skipped": "not run", "checks": {"run": [
                               f"not run: {args.cap-spent} of {args.cap} units are left and it needs {limit}"]}}
                 publish(path, result)
-                print(f"{job}: {result['checks']['run'][0]}")
+                print(f"{label}: {result['checks']['run'][0]}")
                 continue
             held.write_text(str(limit))
-        result = run_job(job, name, case, graph, kurama, family, args.arm, limit, models)
+        result = dict(run_job(job, name, case, graph, kurama, family, args.arm, limit, models), trial=trial)
         with hold(args.results):  # the result appears and the reservation goes in one step for every reader
             publish(path, result)
             held.unlink()
         data = figures(result)
-        print(f"{job}: {data['outcome']}, units {data['units']}; " + ("; ".join(data["failed"]) or "all checks pass"),
+        print(f"{label}: {data['outcome']}, units {data['units']}; "+("; ".join(data["failed"]) or "all checks pass"),
               flush=True)
 
 
