@@ -9,6 +9,9 @@ say why a run stopped, and `false_accept` and `false_reject` are disagreements t
 Two results are a pair when they differ in one declared leaf and in nothing else that was recorded. Three words stay
 apart. Requested: the profile. Supplied: what a helper says that it passed to its client. Reported: the model IDs that
 the client's reply names.
+
+Spend has three kinds that never mix. Reserved: call units. Measured: seconds between the saved steps, and tokens and
+USD with how many calls reported them. Unknown: what nobody recorded, which is never 0.
 """
 KINDS = {**dict.fromkeys(("production", "staging", "import", "brief", "unchanged", "reaches", "stopped"), "outcome"),
          "accepted": "acceptance",
@@ -32,6 +35,7 @@ LEAVES = (*("revisions."+name for name in ("kurama", "shinobi", "shogun", "niten
           *(f"models.{name}.{key}" for name in ("shinobi", "shogun", "niten", "kagami") for key in ("model", "effort")),
           *(f"models.{name}.{key}" for name in ("shogun", "niten") for key in ("reviewer", "reviewer_effort")),
           "clients.claude", "clients.codex")
+METRICS = ("units", "wall_s", "claude_in", "claude_out", "codex_in", "codex_out", "usd")
 CONDITIONS = tuple("conditions."+name for name in ("request", "case", "evaluator", "max_repairs", "memory_packets"))
 
 
@@ -58,11 +62,14 @@ def judgment(result):
     return "rejected" if result.get("verdict") in REJECTED else "none"
 
 
+def case_of(result):
+    """`rounding-stale` is the case `rounding` with another graph."""
+    return result["job"].removesuffix("-"+result["graph"]) if result.get("graph") else result["job"]
+
+
 def judge(result):
     """The class of one result, what it rests on and the failed checks by kind."""
-    case, checks = result["job"], result.get("checks") or {}
-    if result.get("graph"):  # `rounding-stale` is the case `rounding` with another graph
-        case = case.removesuffix("-"+result["graph"])
+    case, checks = case_of(result), result.get("checks") or {}
     failed = {}
     for check, wrong in checks.items():
         if wrong:
@@ -96,13 +103,18 @@ def role(attempt):
     return attempt["skill"]+(".reviewer" if reviews else ".model")
 
 
+def client(attempt):
+    return "codex" if attempt["skill"] == "kagami" or role(attempt).endswith(".reviewer") else "claude"
+
+
 def settings(result):
     """Every recorded setting of a result, by its leaf. None is unknown, except for `graph`."""
     def at(leaf):
         value = result
         for key in leaf.split("."):
-            value = (value or {}).get(key)
-        return value
+            value = value.get(key) if isinstance(value, dict) else None
+        # A profile that Kurama refused can have any shape.
+        return None if leaf.startswith("models.") and not isinstance(value, str) else value
     return {leaf: at(leaf) for leaf in (*LEAVES, "revisions.fixture", "limit", "graph", *CONDITIONS)}
 
 
@@ -169,8 +181,7 @@ def exercises(result, leaf):
     if part == "revisions":
         return any(row["skill"] == name for row in attempts(result))
     if part == "clients":
-        codex = [row["skill"] == "kagami" or role(row).endswith(".reviewer") for row in attempts(result)]
-        return (name == "codex") in codex
+        return any(client(row) == name for row in attempts(result))
     name += ".reviewer" if key[0].startswith("reviewer") else ".model"
     return any(role(row) == name for row in attempts(result))
 
@@ -237,15 +248,106 @@ def decide(jobs):
             "note": SCREENING}
 
 
+def add(cells):
+    """One metric of several calls, skills or results together. The value is null when no part of it is known."""
+    known = [cell["value"] for cell in cells if cell["value"] is not None]
+    unknown = {}
+    for cell in cells:
+        for text, count in cell.get("unknown", {}).items():
+            unknown[text] = unknown.get(text, 0)+count
+    return {"value": sum(known) if known or not cells else None, "unknown": unknown,
+            **{key: sum(cell.get(key, 0) for cell in cells) for key in ("measured", "calls")}}
+
+
+def complete(cell):
+    return cell["value"] is not None and cell["measured"] == cell["calls"] and not cell["unknown"]
+
+
+def spend(result):
+    """What one result spent, by metric: the known `value`, how many of its `calls` reported it (`measured`) and what is
+    `unknown`. Units are what Hakke reserved, and no call reports them."""
+    retro = result.get("retro") or {}
+    skills = {row["skill"]: row for row in retro.get("skills") or []}
+    lost = {} if retro else {"results without a retrospective": 1}
+    blind = result.get("charged_unknown") or result.get("charged") is None  # then `charged` is the whole limit
+    # The wall time ends at the last saved step, so it does not hold a call that never came back.
+    cut = {"results with an unfinished call": 1} if retro.get("outcome") == "unfinished_call" else {}
+    found = {"units": add([{"value": None, "unknown": {"results whose account could not be read": 1}} if blind
+                           else {"value": result["charged"]}]),
+             "wall_s": add([{"value": (retro.get("time") or {}).get("wall_seconds"), "unknown": lost or cut}])}
+    for name in ("claude", "codex"):
+        for metric, key in (("in", "input_tokens"), ("out", "output_tokens")):
+            cells = [{"value": None, "unknown": lost}] if lost else []
+            for skill in ("shinobi", "shogun", "niten", "kagami"):
+                mine = [row for row in attempts(result) if row["skill"] == skill and client(row) == name]
+                told = skills.get(skill, {}).get(name) or {"calls": 0, key: {"value": None, "measured": 0}}
+                # The statistics of Shogun and Niten count the calls that they finished. One that Hakke reserved and
+                # that never came back is a call too, and it reported nothing.
+                never = sum(row.get("status") in ("reserved", "interrupted") for row in mine)
+                calls = max(len(mine), told["calls"]+(never if "unread_plans" in told else 0))
+                unread = told.get("unread_plans") or 0
+                if calls or unread:
+                    cells.append({**told[key], "calls": calls,
+                                  "unknown": {"plan statistics that could not be read": unread} if unread else {}})
+            found[f"{name}_{metric}"] = add(cells)
+    found["usd"] = add([{"value": None, "unknown": lost}] if lost else
+                       [{**row["usd"], "calls": row["calls"]} for row in skills.values()])
+    return found
+
+
+def values(rows, leaf):
+    """What the results of one arm asked for the leaf, and whether they have more than one value of it."""
+    asked = sorted({value for value in (settings(row)[leaf] for row in rows) if value})
+    return asked, len(asked) > 1 or len(set().union(*(supplied(row, leaf) for row in rows))) > 1
+
+
+def costs(base, candidate, jobs, leaf="revisions.kurama"):
+    """The spend of every result for each credited one, by job and by kind of job. A failed result counts, and so does
+    an invalid one that reserved units. An arm without a credited result has no figure. Two arms are compared on a
+    metric only when it is complete in both, and only when they are a pair and ran the same trials. A crash is no
+    evidence for the decision, but its units are in the spend, so its settings count here."""
+    kinds = {job: next(iter({**base.get(job, {}), **candidate.get(job, {})}.values())) for job in jobs}
+    delivery = [job for job in jobs if case_of(kinds[job]) in DELIVERY]
+    other = [job for job in jobs if job not in delivery]
+    rows = []
+    for scope, held in (*((job, [job]) for job in jobs), ("all deliveries", delivery),
+                        ("all research and checkpoint jobs", other)):
+        if not held:
+            continue
+        ran, row = {}, {"scope": scope, "jobs": held,
+                        "per": "verified solve" if held[0] in delivery else "solved result"}
+        for side, arm in (("baseline", base), ("candidate", candidate)):
+            ran[side] = {(job, n): result for job in held for n, result in arm.get(job, {}).items()
+                         if judge(result)["class"] != "invalid" or result.get("charged") != 0}
+            credited = sum(judge(result)["class"] in CREDITED for result in ran[side].values())
+            spent = [spend(result) for result in ran[side].values()]
+            total = {metric: add([one[metric] for one in spent]) for metric in METRICS}
+            for cell in total.values():
+                cell["each"] = cell["value"]/credited if credited and cell["value"] is not None else None
+            row[side] = {"results": len(spent), "credited": credited, "spent": total}
+        odd = any(values(arm.values(), leaf)[1] for arm in ran.values()) or any(
+            unfair(old, new, leaf) for (job, _), old in ran["baseline"].items()
+            for (same, _), new in ran["candidate"].items() if job == same)
+        row["why"] = [text for wrong, text in (
+            (any(job["unfair"] for job in jobs.values()), "the arms are not a pair"),
+            (odd, "a result in the spend has other or unknown settings"),
+            (set(ran["baseline"]) != set(ran["candidate"]), "the arms did not run the same trials")) if wrong]
+        row["compared"] = [metric for metric in METRICS if not row["why"] and all(
+            row[side]["credited"] and complete(row[side]["spent"][metric]) for side in ran)]
+        rows.append(row)
+    return rows
+
+
 def arms(base, candidate, leaf="revisions.kurama"):
-    """Two arms, each its results by job and trial: the values of the declared leaf, every job and the decision. A leaf
-    with two values in one arm is no factor, so no job of it is a pair."""
+    """Two arms, each its results by job and trial: the values of the declared leaf, every job, the decision and the
+    spend. A leaf with two values in one arm is no factor, so no job of it is a pair."""
     held, mixed = {}, []
     for side, rows in (("baseline", base), ("candidate", candidate)):
         # An invalid trial is no evidence here either, also when it holds a profile that Kurama refused.
         ran = [row for trials in rows.values() for row in trials.values() if judge(row)["class"] != "invalid"]
-        held[side] = sorted({value for value in (settings(row)[leaf] for row in ran) if value})
-        if len(held[side]) > 1 or len(set().union(*(supplied(row, leaf) for row in ran))) > 1:
+        held[side], several = values(ran, leaf)
+        if several:
             mixed.append(f"{leaf} has more than one value in the {side}")
     jobs = {job: group(base.get(job, {}), candidate.get(job, {}), leaf, mixed) for job in sorted({*base, *candidate})}
-    return {"vary": {"leaf": leaf, **held}, "jobs": jobs, "decision": decide(jobs)}
+    return {"vary": {"leaf": leaf, **held}, "jobs": jobs, "decision": decide(jobs),
+            "spend": costs(base, candidate, jobs, leaf)}

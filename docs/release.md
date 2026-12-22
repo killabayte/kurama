@@ -2,7 +2,7 @@
 
 - `retro ID` and `budget ID` name the models that ran in the two Claude calls that Kurama starts itself, the researcher and the Niten lead: `reported_models`, from the client's own reply. It is null for a call whose reply or receipt names none, as in a run of 1.5.1. The requested profile stays under `models`. See [the fields](integration.md#caller-contract).
 - Runs and approval keys of 1.5.1 work unchanged. Fields are only added.
-- For maintainers: `improve/replay.py run --models FILE` runs the cases with another profile, and `compare --vary LEAF` accepts two results as a pair only when they differ in that one setting. `run --trials N` repeats every job, and `compare` ends with a decision that can refute a switch and never proves one. `compare --summary` prints a table that can be published.
+- For maintainers: `improve/replay.py run --models FILE` runs the cases with another profile, and `compare --vary LEAF` accepts two results as a pair only when they differ in that one setting. `run --trials N` repeats every job, and `compare` ends with a decision that can refute a switch and never proves one. `compare --summary` prints a table that can be published. The report also shows what each verified solve cost, with the failed trials in the sum and the unknown parts named.
 
 # Kurama 1.5.1 · 2026-12-21
 

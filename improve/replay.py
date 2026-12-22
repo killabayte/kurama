@@ -36,7 +36,7 @@ A research or checkpoint job is `solved` or `failed`. `invalid` says nothing abo
 runner failed or an expected check is missing. `binding unknown` marks a result that cannot show which tree Kagami
 judged: its judgment does not count, except in a result that was saved before the runner recorded this. A
 `false_accept` or a `false_reject` is a disagreement, and either side can be wrong: read the saved evidence before you
-act on it. Cost and time stand on their own line and never change a verdict.
+act on it. Cost and time stand in a section of their own and never change a verdict.
 
 Two results are a pair when they differ in one declared setting and in nothing else that was recorded: `--vary
 revisions.kurama` (the default), `models.shogun.model`, `models.kagami.effort`, `clients.codex` and so on. Give both
@@ -48,9 +48,16 @@ has a `false_accept` and the baseline has none, or it has at least two fewer cre
 `solved`). `withhold`: the arms are no pair, or the evidence is incomplete, close or silent about the varied setting.
 `no regression observed`: otherwise. It names the jobs that it rests on and never says "switch". `--summary` prints a
 table without any text of a model, a client or a project, for a public record.
+
+The spend counts every result, also a failed one and an invalid one that reserved units, and divides it by the
+`verified_solve` results of the arm, or by the `solved` results of its research and checkpoint jobs. An arm without
+one has no figure. `at least` marks a sum with a part that nobody recorded. `A → B` compares two complete figures of
+arms that are a pair and ran the same trials, and `A | B` only shows them. Units are what Hakke reserved, not what a
+client used.
 """
 import argparse
 import contextlib
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 import fcntl
 import hashlib
 import json
@@ -453,32 +460,24 @@ def run_job(job, name, case, graph, kurama, family, arm, limit, models=None):
         try:
             # Hakke saves a reservation before each call, so the state knows what was spent. No state, no call.
             found = saved(where)
-            result["charged"] = sum(call["units"] for call in found[1]["calls"]) if found else 0
+            result.update(charged=sum(call["units"] for call in found[1]["calls"]) if found else 0,
+                          charged_unknown=False)
             if found:
                 result.update(id=found[1]["id"], phase=result["phase"] or found[1]["phase"])
         except Exception:
-            result["charged"] = limit  # unknown: the whole budget counts
+            result.update(charged=limit, charged_unknown=True)  # the whole budget counts for the cap
     return result
 
 
 def figures(result):
-    """What a result used, in numbers. None is unknown."""
-    retro = result.get("retro") or {}
-    def total(client, key):
-        cells = [skill[client][key] for skill in retro.get("skills", []) if client in skill]
-        known = [cell["value"] for cell in cells if cell["measured"]]
-        return sum(known) if known else None
-    paid = [skill["usd"]["value"] for skill in retro.get("skills", []) if skill["usd"]["measured"]]
-    calls = retro.get("time", {}).get("call_seconds", {})
+    """What a result did and what it used, in numbers. None is unknown."""
+    retro, spend = result.get("retro") or {}, score.spend(result)
     asked = [row["graph"] for row in retro.get("attempts", []) if row.get("graph")]
     failed = [f"{check}: {text}" for check, wrong in result["checks"].items() for text in wrong]
     data = {"outcome": retro.get("outcome") or result.get("skipped") or "no retrospective", "failed": failed,
-            "units": result.get("charged"), "first_pass": retro.get("first_pass"),
+            "units": spend["units"]["value"], "first_pass": retro.get("first_pass"),
             "repairs": retro.get("counts", {}).get("repairs"), "revisions": retro.get("counts", {}).get("revisions"),
-            "wall_s": retro.get("time", {}).get("wall_seconds"), "call_s": calls.get("value"),
-            "claude_in": total("claude", "input_tokens"), "claude_out": total("claude", "output_tokens"),
-            "codex_in": total("codex", "input_tokens"), "codex_out": total("codex", "output_tokens"),
-            "usd": sum(paid) if paid else None,  # the Claude calls of Hakke only
+            "spend": spend,
             "graph": f"{sum(a['questions'] for a in asked)} asked, {sum(a['answered'] for a in asked)} answered"
                      if asked else "-"}
     if "brief" in result["checks"]:
@@ -489,17 +488,61 @@ def figures(result):
     return data
 
 
-SPENT = {"units": "units", "wall_s": "seconds", "call_s": "seconds in calls", "claude_in": "Claude tokens in",
+SPENT = {"units": "units reserved", "wall_s": "seconds", "claude_in": "Claude tokens in",
          "claude_out": "Claude tokens out", "codex_in": "Codex tokens in", "codex_out": "Codex tokens out",
-         "usd": "USD of Hakke's Claude calls"}
+         "usd": "USD"}
+
+
+def amount(cell, value, unit=""):
+    """A spend in words: the number, or `at least` the known part with what is missing, or `unknown`."""
+    lacks = []
+    if cell["measured"] < cell["calls"]:
+        lacks.append(f"{cell['measured']} of {cell['calls']} calls reported")
+    lacks += [f"{text}: {count}" for text, count in cell["unknown"].items()]
+    if value is None:
+        return "unknown"+(f" ({'; '.join(lacks)})" if lacks else "")
+    # A lower bound is rounded down. The twelfth decimal is only the noise of a float: a third of 0.6 is 0.2.
+    said = Decimal(str(round(value, 12))).quantize(Decimal(1 if value >= 100 else "0.01"),
+                                                  ROUND_DOWN if lacks else ROUND_HALF_UP)
+    said = f"{said:,}".rstrip("0").rstrip(".")+unit if value < 100 else f"{said:,}{unit}"
+    return f"at least {said} ({'; '.join(lacks)})" if lacks else said
+
+
+def paid(row, side, metric):
+    """One figure: the spend of all results for each credited one. Without a credited result it is no figure."""
+    cell = row[side]["spent"][metric]
+    if row[side]["credited"]:
+        return amount(cell, cell["each"])
+    if not row[side]["results"]:
+        return "no result"
+    if metric == "units":
+        return f"no {row['per']}, reserved {amount(cell, cell['value'], ' units')}"
+    return "in all "+amount(cell, cell["value"])
+
+
+def bill(report):
+    """The spend in lines, by job and by kind of job. A kind with one job is that job."""
+    lines = []
+    for row in report["spend"]:
+        if len(row["jobs"]) == 1 and row["scope"] not in report["jobs"]:
+            continue
+        lines.append(f"  {row['scope']}, for each {row['per']} (" + " → ".join(
+            f"{row[side]['credited']} in {row[side]['results']} results" for side in ("baseline", "candidate"))+")")
+        if row["why"]:
+            lines.append(f"    not compared: {'; '.join(row['why'])}")
+        for metric, text in SPENT.items():
+            both = [paid(row, side, metric) for side in ("baseline", "candidate")]
+            lines.append(f"    {text}: "+(" → ".join(both) if metric in row["compared"] else
+                                          " | ".join(both)+("" if row["why"] else ", not compared")))
+    return lines
 
 
 def total(trials, key):
-    """The sum over the trials of one job and arm. `?` is unknown, and a partial sum says how many trials it holds."""
+    """A count over the trials of one job and arm. `?` is unknown, and a partial sum says how many trials it holds."""
     known = [row["figures"][key] for row in trials if isinstance(row["figures"][key], (int, float))]
     if not known:
         return "?" if trials else "-"
-    return f"{round(sum(known), 2):,}"+(f" ({len(known)} of {len(trials)})" if len(known) < len(trials) else "")
+    return f"{sum(known):,}"+(f" ({len(known)} of {len(trials)})" if len(known) < len(trials) else "")
 
 
 def table(report):
@@ -529,13 +572,15 @@ def summary(report):
     tokens and the decision. No text that a model, a client or a project wrote, no value of a setting and no path. It
     takes the job names as the runner saved them: do not publish a result file that someone edited."""
     head, *lines = table(report)
-    keys = ("units", "wall_s", "claude_in", "claude_out", "codex_in", "codex_out")
+    keys = [key for key in SPENT if key != "usd"]
+    arm = {(row["scope"], side): row[side] for row in report["spend"] for side in ("baseline", "candidate")}
     rows = [head+["failed checks", *(SPENT[key] for key in keys)]]
     for line in lines:
         trials = report["jobs"][line[0]][line[1]]
         failed = {check for trial in trials for checks in trial["failed"].values() for check in checks}
         rows.append(line+[", ".join(sorted(failed & set(score.KINDS))) or "none",
-                          *(total(trials, key) for key in keys)])
+                          *(amount(cell, cell["value"]) if arm[line[0], line[1]]["results"] else "-"
+                            for cell in map(arm[line[0], line[1]]["spent"].get, keys))])
     rows.insert(1, ["---"]*len(rows[0]))
     first, *rest = verdict(report["decision"])
     return "\n".join([f"Varied: `{report['vary']['leaf']}`", "", *("| "+" | ".join(row)+" |" for row in rows), "",
@@ -559,7 +604,7 @@ def load(folder):
 
 
 def compare(results, base, candidate, leaf="revisions.kurama", form="text"):
-    """Two arms: a table by job, each trial with its failed checks by kind, the decision, then what the arms used."""
+    """Two arms: a table by job, each trial with its failed checks by kind, the decision, then what the arms spent."""
     arms = {"baseline": base, "candidate": candidate}
     rows = {side: load(results/arm) for side, arm in arms.items()}
     report = score.arms(*rows.values(), leaf)
@@ -603,10 +648,7 @@ def compare(results, base, candidate, leaf="revisions.kurama", form="text"):
                         print("\n".join(f"  {side} {trial['trial']} failed {kind} {check}: {text}" for text in wrong))
                 if "note" in trial:
                     print(f"  {side} {trial['trial']}: {trial['note']}")
-    print("\n"+"\n".join(verdict(report["decision"]))+"\n\nused, not in the decision")
-    for job, row in report["jobs"].items():
-        print(f"  {job}: "+", ".join(f"{text} {total(row['baseline'], key)} → {total(row['candidate'], key)}"
-                                     for key, text in SPENT.items()))
+    print("\n".join(["", *verdict(report["decision"]), "", "spend of all results, not in the decision", *bill(report)]))
 
 
 @contextlib.contextmanager
@@ -695,7 +737,9 @@ def main():
             publish(path, result)
             held.unlink()
         data = figures(result)
-        print(f"{label}: {data['outcome']}, units {data['units']}; "+("; ".join(data["failed"]) or "all checks pass"),
+        account = " (the whole limit: the account could not be read)" if result["charged_unknown"] else ""
+        print(f"{label}: {data['outcome']}, units {result['charged']}{account}; "
+              +("; ".join(data["failed"]) or "all checks pass"),
               flush=True)
 
 

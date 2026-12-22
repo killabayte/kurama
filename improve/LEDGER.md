@@ -164,3 +164,19 @@ Proof, offline: `test_decision` in `tests/test_score.py` has a case for each row
 Review: gpt-6.3-astra at `xhigh`, read-only, two code rounds. The first found one wrong decision: a broken trial with another revision turned a loss on another job from `do not switch` into `withhold`. It also found a sum of rounded amounts, a JSON report without the screening note, and three tests that a wrong check of the pairs would have passed. All of it is fixed.
 
 Limits: the thresholds are a judgment, with no measured error rate. A loss counts on any job, also on one that does not exercise the varied setting. Three equal trials do not show that two setups are equal. The summary names the varied leaf and not its two values, and it trusts the job names in the result files. Next check: as in R36.
+
+## What a verified solve cost · 2026-12-22 (candidate)
+
+Base cc670d6, outside a cycle. Issue #29, pull request A, the fourth of six pieces of the bench of issue #4. No private run read beyond the saved results of the first live matrix. No paid call.
+
+Cause: `compare` ended with sums over the trials of a job. A sum of the calls that reported stood there like the sum of all calls. A run whose state could not be read was charged its whole limit without a word about it. An arm that failed early looked cheap.
+
+Change (R37): `score.py` gives each result a spend by metric: the known value, how many of its calls reported it and what is unknown. `costs` adds up every result of an arm, with the failed ones and the invalid ones that reserved units, and divides by the credited ones, by job and by kind of job. Without a credited result there is no figure. A metric is compared only when it is complete in both arms, the arms are a pair, every charged result has the settings of its arm, and both ran the same trials. A new result says in `charged_unknown` whether `charged` is the whole limit because the state could not be read. The columns of `--summary` use the same words. `figures` in `--json` holds the spend of each trial, and no longer the sums and the seconds in calls.
+
+The saved matrix: nothing is compared, because the arms are not a pair. It shows two holes that the old sums did not show: one candidate run ended in a call that never came back, so its seconds and its Codex tokens are `at least`.
+
+Proof, offline: `test_spend_of_one_result` has the whole spend of a delivery, an unreadable account, a missing retrospective, a call that never came back, a consultation next to an interrupted review and unread plan statistics. `test_cost_per_verified_solve` has a case for each row of the acceptance list. `test_spend_in_words` writes out the lines. `test_unreadable_account_is_marked` runs the runner over a broken state file.
+
+Review: gpt-6.3-astra at `xhigh`, read-only, two code rounds. The first found three misleading figures: a crash with other settings was compared, one of two holes in the calls of Shogun hid the other, and a lower bound was rounded up. It also found an unreadable account that `--json` still showed as units, zeros for a job that never ran, and two checks that no test would have missed. The second approved with two small fixes: a refused profile with a list in place of a name, and a rounding at the tenth decimal. All of it is fixed.
+
+Limits: a result saved before this change cannot say that its `charged` is the limit. A Hakke unit is a reservation: a Kagami call reserves two. A consultation of Shogun that reports no USD is not in the `7` of `2 of 7`. The figure for all deliveries mixes an easy job with a hard one, so read the jobs first. Next check: as in R37.
