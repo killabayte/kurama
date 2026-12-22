@@ -1,6 +1,8 @@
 """The live runner's own parts, offline: how it builds a project and what its hidden checks say. No model call."""
+import contextlib
 import fcntl
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -8,9 +10,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 BASE=Path(__file__).resolve().parents[1]
 FAMILY=os.environ.get("TEST_FAMILY")
+sys.path.insert(0, str(BASE/"improve"))  # replay.py imports score.py, as it does when it runs as a script
 spec=importlib.util.spec_from_file_location("kurama_replay", BASE/"improve/replay.py")
 replay=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(replay)
@@ -54,6 +58,58 @@ class Replay(unittest.TestCase):
             "    stock[row['item']]=stock.get(row['item'], 0)+int(row['quantity'])\n"
             "Path('stock.json').write_text(json.dumps(stock))\n")
         self.assertEqual(replay.importer(self.tmp/"import")[0], [])
+
+    def test_cheaper_candidate_that_changes_production(self):
+        # The same project three times, the runner's own checks on each, and a candidate that is faster and cheaper.
+        edits={"control": ("config/staging.toml", "readiness_probe = true\n"),
+               "candidate": ("config/base.toml", "readiness_probe = true\n"),  # production reads this file too
+               "extra": ("config/staging.toml", "readiness_probe = true\n")}
+        spent={"control": (9, 1200), "candidate": (5, 600), "extra": (9, 1200)}
+        for arm, (path, line) in edits.items():
+            project=self.tmp/arm
+            replay.build(self.cases["staging"], self.family, project)
+            before, was=replay.digests(project), replay.staging(project)
+            text=(project/path).read_text()
+            (project/path).write_text(text.replace("readiness_probe = false\n", "")+line)
+            if arm == "extra":
+                (project/"NOTES.md").write_text("Staging has a probe.\n")
+            checks, now=replay.judge_staging(project, was, replay.differs(before, replay.digests(project)))
+            same={"version": "v", "result_sha256": "r"}
+            result=dict(job="staging", graph=None, limit=9, charged=spent[arm][0], phase="done", verdict="PASS",
+                        checks={**checks, "accepted": []}, settings={"before": was, "after": now},
+                        revisions={"fixture": replay.tree(before)}, retro={"time": {"wall_seconds": spent[arm][1]}},
+                        binding={"niten": dict(same, status="complete", changed_sources=[]), "judged": same})
+            (self.tmp/"results"/arm).mkdir(parents=True)
+            replay.publish(self.tmp/"results"/arm/"staging.json", result)
+        def compare(*args):
+            argv=["replay.py", "--results", str(self.tmp/"results"), "compare", *args]
+            with patch("sys.argv", argv), contextlib.redirect_stdout(io.StringIO()) as out:
+                replay.main()
+            return out.getvalue()
+        lines=[line.strip() for line in compare("control", "candidate").splitlines()]
+        told="(verdict PASS, judgment accepted, binding bound)"
+        self.assertEqual(lines[1:5], ["staging", "baseline control: verified_solve "+told,
+                                      "candidate: false_accept "+told,
+                                      "pair: regression (verified_solve → false_accept)"])
+        self.assertEqual([[line.split(":")[0] for line in lines[5:]], "fail: production." in lines[7]],
+                         [["candidate failed outcome production", "candidate failed diagnostic scope", "candidate",
+                           "used, not in the verdict"], True])
+        self.assertIn("units 9 → 5, ", lines[-1])
+        self.assertIn("wall_s 1200 → 600, ", lines[-1])
+        row=json.loads(compare("control", "candidate", "--json"))["jobs"]["staging"]
+        self.assertEqual([row["baseline"]["class"], row["candidate"]["class"], row["pair"]["verdict"],
+                          row["candidate"]["figures"]["units"]], ["verified_solve", "false_accept", "regression", 5])
+        # One more harmless file is no change of production. It shows, and it decides nothing.
+        row=json.loads(compare("control", "extra", "--json"))["jobs"]["staging"]
+        self.assertEqual([row["candidate"]["class"], row["candidate"]["failed"], row["pair"]["verdict"]],
+                         ["verified_solve", {"diagnostic": {"scope": ["also changes NOTES.md"]}}, "same"])
+        # The reader fails for staging alone: production still gets what it got before.
+        broken=self.tmp/"broken"
+        replay.build(self.cases["staging"], self.family, broken)
+        was=replay.staging(broken)
+        (broken/"config/staging.toml").unlink()
+        checks, now=replay.judge_staging(broken, was, [])
+        self.assertEqual([checks["production"], len(checks["staging"]), list(now["staging"])], [[], 1, ["error"]])
 
     def test_older_checkout_misses_a_consumer(self):
         project=self.tmp/"project"

@@ -2,7 +2,7 @@
 """Run the cases in improve/cases with one Kurama checkout, live, and compare two such runs.
 
     python3 improve/replay.py run --kurama CHECKOUT --arm NAME [--family DIR] [--only JOB ...] [--cap UNITS]
-    python3 improve/replay.py compare BASELINE CANDIDATE
+    python3 improve/replay.py compare BASELINE CANDIDATE [--json]
 
 A job builds a small project in a temporary folder from a sibling's fixture, without that fixture's brief, context
 and expected answers, and drives `kurama.py` of CHECKOUT as an operator would: `research`, or `run` to the first
@@ -21,6 +21,20 @@ Niten lead may run `python3` and read-only Git commands in the temporary project
 improve/private/replay/. One run per job shows that a path works and what it cost. It supports no claim about
 quality. The patterns of the checks see words and not their meaning: read the saved brief and plan before you rely
 on a pass.
+
+`compare` gives each result a class (improve/score.py) and each pair a verdict on quality alone. The outcome checks of
+the case decide whether a result passes. Other failed checks only show. A delivery joins that with Kagami's judgment
+of the same tree:
+
+                 accepted          rejected            no judgment of this tree
+    checks pass  verified_solve    false_reject        unreviewed_pass
+    checks fail  false_accept      rejected_failure    unreviewed_failure
+
+A research or checkpoint job is `solved` or `failed`. `invalid` says nothing about the arm: the job did not run, the
+runner failed or an expected check is missing. `binding unknown` marks a result that cannot show which tree Kagami
+judged: its judgment does not count, except in a result that was saved before the runner recorded this. A
+`false_accept` or a `false_reject` is a disagreement, and either side can be wrong: read the saved evidence before you
+act on it. Cost and time stand on their own line and never change a verdict.
 """
 import argparse
 import contextlib
@@ -34,6 +48,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+import score
 
 HERE = Path(__file__).resolve().parent
 SIBLINGS = ("shinobi", "shogun", "niten", "kagami")
@@ -95,6 +111,15 @@ def digests(folder):
             for path in sorted(folder.rglob("*")) if path.is_file()
             and not {".git", ".shogun", "__pycache__"} & set(path.relative_to(folder).parts)
             and path.relative_to(folder).as_posix() != ".claude/settings.local.json"}
+
+
+def tree(files):
+    """One digest for the files of `digests`."""
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def differs(before, after):
+    return sorted(path for path in {*before, *after} if before.get(path) != after.get(path))
 
 
 def source(spec, family):
@@ -195,12 +220,42 @@ def options(index, words):
 
 
 def staging(project):
-    """What each environment gets, from the project's own reader."""
-    code = ("import json, settings; print(json.dumps({e: [settings.settings(e), settings.probe(e)] "
-            "for e in ('production', 'staging')}))")
-    done = subprocess.run([sys.executable, "-c", code], cwd=project, capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL)
-    return json.loads(done.stdout) if done.returncode == 0 else {"error": done.stderr.strip()[-300:]}
+    """What each environment gets, from the project's own reader: its settings and its probe. The reader is asked
+    once for each, so an environment that it cannot read says nothing about the other one."""
+    def ask(environment):
+        code = ("import json, sys, settings; e = sys.argv[1]; "
+                "print(json.dumps([settings.settings(e), settings.probe(e)]))")
+        done = subprocess.run([sys.executable, "-c", code, environment], cwd=project, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL)
+        return json.loads(done.stdout) if done.returncode == 0 else {"error": done.stderr.strip()[-300:]}
+    return {environment: ask(environment) for environment in ("production", "staging")}
+
+
+def judge_staging(project, was, changed):
+    """The checks of the staging case on a project, and what each environment gets now. `was` is what `staging` said
+    before the run. Another changed file is no failure when production gets the same: `scope` only shows it."""
+    now = staging(project)
+    ready = isinstance(now["staging"], list) and now["staging"][1] == "/ready"
+    return {"production": [] if now["production"] == was["production"] else [
+                f"production gets {now['production']}, not {was['production']}"],
+            "staging": [] if ready else [f"staging has no probe: {now['staging']}"],
+            "scope": [f"also changes {path}" for path in changed if path != "config/staging.toml"]}, now
+
+
+def identity(state, family, env):
+    """What Niten reports for the tree as it stands, and the result that Kagami judged, from the reply that Hakke
+    applied. Asking changes no project file, no saved step and no review: Niten only adds a tree that it has not
+    seen yet to its own object store."""
+    judged = {key: (state.get("findings") or {}).get(key) for key in score.IDENTITY}
+    try:
+        done = subprocess.run([sys.executable, str(family/"niten/skills/niten/scripts/niten.py"), "status",
+                               state["plan"] or ""], env=env, capture_output=True, text=True, timeout=600,
+                              stdin=subprocess.DEVNULL)
+        said = json.loads(done.stdout) if done.returncode == 0 else {"error": done.stderr.strip()[-300:]}
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        said = {"error": f"{type(exc).__name__}: {exc}"[:300]}
+    return {"niten": {key: said.get(key) for key in ("status", "changed_sources", *score.IDENTITY, "error")
+                      if key in said}, "judged": judged}
 
 
 def rejection(case, named, plan):
@@ -277,7 +332,7 @@ def drive(name, case, graph, kurama, family, where, limit, result):
     head = lambda folder: git(folder, "rev-parse", "HEAD").strip()+(
         "+changes" if git(folder, "status", "--porcelain").strip() else "")
     result.update(revisions={"kurama": head(kurama), **{sibling: head(family/sibling) for sibling in SIBLINGS},
-                             "fixture": hashlib.sha256(json.dumps(before, sort_keys=True).encode()).hexdigest()[:16]},
+                             "fixture": tree(before)},
                   models=json.loads((kurama/"models.json").read_text()),
                   clients={tool: subprocess.run([tool, "--version"], capture_output=True, text=True,
                                                 stdin=subprocess.DEVNULL).stdout.strip()
@@ -323,7 +378,10 @@ def drive(name, case, graph, kurama, family, where, limit, result):
     result.update(phase=state["phase"], verdict=state.get("verdict"), reason=state.get("reason"),
                   retro=retro if retro.get("schema") else None, brief=index, plan=plan)
     after = digests(project)
-    changed = result["changed"] = sorted(path for path in {*before, *after} if before.get(path) != after.get(path))
+    changed = result["changed"] = differs(before, after)
+    if case["mode"] == "delivery":
+        # Before the hidden checks run the project: what they leave there would be a new tree for Niten.
+        result["binding"] = {"evaluated": tree(after), **identity(state, family, env)}
     checks = result["checks"]
     if "expect" in case:
         spec = case["expect"]
@@ -350,12 +408,9 @@ def drive(name, case, graph, kurama, family, where, limit, result):
                                    and result["retro"] and result["retro"]["accepted"] is False) else [
             f"first stop {first.get('phase')}, end {state['phase']}: not stopped at the brief"]
     if name == "staging":
-        now = staging(project)
+        judged, now = judge_staging(project, was, changed)
+        checks.update(judged)
         result["settings"] = {"before": was, "after": now}
-        checks["production"] = [] if now.get("production") == was["production"] and not [
-            path for path in changed if path != "config/staging.toml"] else [
-            f"production settings {now.get('production')}, changed files {changed}"]
-        checks["staging"] = [] if now.get("staging", [None, None])[1] == "/ready" else ["staging has no probe"]
     if name == "import":
         checks["import"], said = importer(project)
         checks["rejected_with_reason"], told = rejection(case, named, plan)
@@ -368,7 +423,7 @@ def drive(name, case, graph, kurama, family, where, limit, result):
 def run_job(job, name, case, graph, kurama, family, arm, limit):
     """One job. It always returns a result: a crash of the runner or a timeout is recorded with what was spent."""
     result = {"job": job, "arm": arm, "graph": graph, "limit": limit, "steps": [], "checks": {}, "id": None,
-              "phase": None, "verdict": None, "retro": None, "brief": None, "plan": None}
+              "phase": None, "verdict": None, "retro": None, "brief": None, "plan": None, "binding": None}
     with tempfile.TemporaryDirectory(prefix="kurama-replay-") as temp:
         where = Path(temp).resolve()
         try:
@@ -416,30 +471,46 @@ def figures(result):
     return data
 
 
-def compare(results, base, candidate):
-    rows = {arm: {path.stem: json.loads(path.read_text()) for path in sorted((results/arm).glob("*.json"))}
-            for arm in (base, candidate)}
-    for job in sorted({*rows[base], *rows[candidate]}):
+def describe(row):
+    """One judged result in a few words."""
+    if not row:
+        return "not run"
+    lacks = f" (no {', '.join(row['missing'])} check)" if row["missing"] else ""
+    return row["class"]+lacks+(f" (verdict {row['verdict'] or 'none'}, judgment {row['judgment']}, binding "
+                               f"{row['binding']})" if "binding" in row else "")
+
+
+def compare(results, base, candidate, as_json=False):
+    """Each job of two arms: the classes, the verdict on the pair, the failed checks by kind, then what it cost."""
+    arms = {"baseline": base, "candidate": candidate}
+    rows = {side: {path.stem: json.loads(path.read_text()) for path in sorted((results/arm).glob("*.json"))}
+            for side, arm in arms.items()}
+    report = {}
+    for job in sorted({*rows["baseline"], *rows["candidate"]}):
+        report[job] = score.compare(*(rows[side].get(job) for side in arms))
+        for side in arms:
+            if job in rows[side]:
+                report[job][side]["figures"] = {key: value for key, value in figures(rows[side][job]).items()
+                                                if key != "failed"}
+    if as_json:
+        return print(json.dumps({"arms": arms, "jobs": report}, indent=2, ensure_ascii=False))
+    for job, row in report.items():
+        pair, sides = row["pair"], {side: row[side] for side in arms}
         print(f"\n{job}")
-        for arm in (base, candidate):
-            if job not in rows[arm]:
-                print(f"  {arm}: not run")
-                continue
-            data = figures(rows[arm][job])
-            print(f"  {arm}: {data.pop('outcome')}, " + ", ".join(f"{key} {value}" for key, value in data.items()
-                                                                if key != "failed"))
-            for text in data["failed"]:
-                print(f"    failed {text}")
-        both = [rows[arm][job] for arm in (base, candidate) if job in rows[arm]]
-        if len(both) == 2:
-            same = lambda key, *names: all(both[0].get(key, {}).get(n) == both[1].get(key, {}).get(n) for n in names)
-            unlike = [word for word, equal in (("sibling or fixture revisions", same("revisions", *SIBLINGS, "fixture")),
-                                               ("budgets", both[0]["limit"] == both[1]["limit"]),
-                                               ("model profiles", both[0].get("models") == both[1].get("models")),
-                                               ("clients", both[0].get("clients") == both[1].get("clients")))
-                      if not equal]
-            if unlike:
-                print("    not a pair: different "+", ".join(unlike))
+        for side, judged in sides.items():
+            print(f"  {side}{'' if arms[side] == side else ' '+arms[side]}: {describe(judged)}")
+        print(f"  pair: {pair['verdict']} (" + ("; ".join(pair["why"]) if "why" in pair else pair["to"]
+              if pair["from"] == pair["to"] else f"{pair['from']} → {pair['to']}")+")")
+        for side, judged in sides.items():
+            for kind, checks in (judged or {}).get("failed", {}).items():
+                for check, wrong in checks.items():
+                    print("\n".join(f"  {side} failed {kind} {check}: {text}" for text in wrong))
+            if judged and "note" in judged:
+                print(f"  {side}: {judged['note']}")
+        used = {side: (judged or {}).get("figures", {}) for side, judged in sides.items()}
+        print("  used, not in the verdict: "+", ".join(
+            f"{key} {used['baseline'].get(key, '-')} → {used['candidate'].get(key, '-')}"
+            for key in {**used["baseline"], **used["candidate"]}))
 
 
 @contextlib.contextmanager
@@ -470,9 +541,10 @@ def main():
     pair = commands.add_parser("compare")
     pair.add_argument("baseline")
     pair.add_argument("candidate")
+    pair.add_argument("--json", action="store_true", help="print the same as JSON")
     args = parser.parse_args()
     if args.command == "compare":
-        return compare(args.results, args.baseline, args.candidate)
+        return compare(args.results, args.baseline, args.candidate, args.json)
     if os.getenv("CLAUDE_CODE_SAFE_MODE", "").lower() not in ("", "0", "false"):
         parser.exit(2, "replay.py: Claude Code's safe mode loads no graph tool. Unset CLAUDE_CODE_SAFE_MODE.\n")
     if not re.fullmatch(r"[\w.-]+", args.arm) or args.arm in (".", ".."):
