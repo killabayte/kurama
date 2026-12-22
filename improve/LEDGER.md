@@ -239,3 +239,20 @@ Change: `max_calls` of `import` and `staging` goes from 9 to 12. A delivery with
 Proof, offline: `test_limit_of_the_cases` runs two deliveries with the doubles under the limit of the cases, one with a revision of the plan and one with a repair after Kagami. They take 10 and 12 units and end with `PASS`. `test_one_cap_for_all_arms` shows that the runner hands the limits of both cases to Hakke. `test_import_checks` has the two sentences of the trial. `test_stages` shows `unknown` for every plan.
 
 Limits: one checkout, one day, three trials for each job. `false_accept`, `false_reject`, a pair and a real decision did not occur, so they stay untested live. After `PLAN_DEFECT` or `RESEARCH_GAP` the run waits for a second approval, which the bench does not give, and another verdict would need 15 or 16 units. A plan with two stages takes 10 units, exactly 12 with one revision, and does not fit a repair after Kagami. The reading was mine and not blind to the text of the bench. The case and its limit are recorded conditions, so these 12 results are no pair with later ones. Next check: as in R39.
+
+## A handoff from an assessment to Shogun · 2026-12-22 (candidate)
+
+Base ae7fcbe, outside a cycle. gpt-6.3-astra designed and reviewed the piece. Issue #43.
+
+Cause: `/add-skill` ended with an assessment. Shogun and Kagami read the original request and Clarifications for the owner's requirements. A limit left in the assessment can be lost, and an unquoted heading in it can put a recommendation into Clarifications.
+
+Change: a template, a sixth step in `SKILL.md` and one fictional example. The owner names the work to plan. The skill then shows one document: the request, the owner's words with their limits, the open choices within that scope, and the unchanged assessment with every line quoted. The planner first checks what moved since. REUSE, REJECT, DEFER and a complete COMPOSE have no handoff. No script, no change in Shogun, no new test: a test of headings passes also when an unquoted recommendation becomes a requirement.
+
+Live evidence before the clarification rule was tightened, Claude Opus 5.6 at `high`, five turns in three sessions, 204 seconds.
+
+- A fresh session got only the example and two sample projects, one of them a commit further. It opened the Shogun run in the right project. `task.md` is the request. Clarifications has only the owner's words. It found that the new commit closes the format, so that the approved work now needs a change in the project that the owner left out. It wrote that as an open question and stopped before the draft.
+- On these files, Shogun's `section` and Kagami's `clarifications` return the same text, and Shogun's `held` returns both open questions. When the last section of the assessment was unquoted, Kagami's `clarifications` began with the two proposals under `## Clarifications (proposed)`.
+- A request that Shinobi already meets ended in REUSE. After "Looks good. Just plan it." there was no handoff.
+- For a request that ended in EXTEND, the skill wrote the handoff itself. The owner had approved less than the assessment proposed. The limits are in Clarifications, and the assessment stays as it was shown. The skill also put its own explanation of `retro` inside a translated clarification. Step 6 now keeps such explanations in Background. That correction has not had a live run.
+
+Limits: one run each. The planner is a model that follows a text, and nothing enforces it. The reuse session could not read the sibling checkouts, because the test gave it no permission, and said so. No live run ended in DEFER or REJECT. Next check: the Tenjin proposal of #44 goes through this handoff.
