@@ -148,3 +148,19 @@ Proof, offline: in `tests/test_score.py` every leaf alone gives a fair pair, and
 Review: gpt-6.3-astra at `xhigh`, read-only, one code round, approved with small fixes. It found no wrong verdict for an ordinary pair of valid results. It found a crash of `compare` on a result whose profile Kurama had refused, a missing null in `budget`, and three things that no test of plain `make test` or no test at all would have caught: a whole role as the leaf, a `--models` that the runner drops, and a constant digest. Three sentences here said more than the evidence. All of it is fixed.
 
 Limits: a reported ID says what the client's reply names, and nobody else confirms it. The planner and the reviewers report nothing. A client that names an extra helper model in one arm only makes the two results no pair, unless the model of that role is the declared leaf: then the pair stands. Next check: as in R35.
+
+## Trials and a decision · 2026-12-22 (candidate)
+
+Base cf2b600, outside a cycle. Issue #27, the second of its two pull requests and the third of six pieces of the bench of issue #4. No private run read beyond the saved results of the first live matrix. No paid call.
+
+Cause: a job ran once for each arm, and `compare` ended with a verdict on each pair of results. Nothing said what several jobs mean together, which of them say anything about the setting under study, or when the evidence is too thin.
+
+Change (R36): `run --trials N` runs all jobs in rounds, one file for each trial. The first trial keeps the old file name, so earlier results stay readable and the count of the cap needs no change. `score.py` groups the trials of a job, says whether every trial called the role or the client that the varied leaf controls, and decides in a fixed order. An invalid trial is no evidence: it cannot make the other trials unfair, and it cannot hide a loss on another job. `compare` prints a table by job and arm, each trial with its failed checks, the decision and then what the arms used. `--json` gives the same, and its fields changed: a job holds a list of trials for each arm. `--summary` prints the table from an allowlist.
+
+The saved matrix: `withhold`, because the arms are not a pair.
+
+Proof, offline: `test_decision` in `tests/test_score.py` has a case for each row of the acceptance list and for a job in one arm, other trial numbers and an invalid trial next to a loss. `test_exercised` writes out which calls each kind of leaf controls. `test_summary_holds_no_foreign_text` puts a marker in every string of a saved result but the few words that the scorer reads. `test_one_cap_for_all_arms` runs two rounds of two jobs with the doubles until the cap ends, and then one more trial.
+
+Review: gpt-6.3-astra at `xhigh`, read-only, two code rounds. The first found one wrong decision: a broken trial with another revision turned a loss on another job from `do not switch` into `withhold`. It also found a sum of rounded amounts, a JSON report without the screening note, and three tests that a wrong check of the pairs would have passed. All of it is fixed.
+
+Limits: the thresholds are a judgment, with no measured error rate. A loss counts on any job, also on one that does not exercise the varied setting. Three equal trials do not show that two setups are equal. The summary names the varied leaf and not its two values, and it trusts the job names in the result files. Next check: as in R36.

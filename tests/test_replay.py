@@ -94,22 +94,27 @@ class Replay(unittest.TestCase):
         lines=[line.strip() for line in compare("control", "candidate").splitlines()]
         told="(verdict PASS, judgment accepted, binding bound)"
         self.assertEqual(lines[0], "revisions.kurama: control → candidate")
-        self.assertEqual(lines[2:6], ["staging", "baseline control: verified_solve "+told,
-                                      "candidate: false_accept "+told,
-                                      "pair: regression (verified_solve → false_accept)"])
-        self.assertEqual([[line.split(":")[0] for line in lines[6:]], "fail: production." in lines[8]],
-                         [["candidate failed outcome production", "candidate failed diagnostic scope", "candidate",
-                           "used, not in the verdict"], True])
-        self.assertIn("units 9 → 5, ", lines[-1])
-        self.assertIn("wall_s 1200 → 600, ", lines[-1])
+        start=lines.index("staging")
+        self.assertEqual(lines[start+1:start+4], [
+            f"baseline 1 (control): verified_solve {told}, ended no retrospective",
+            f"candidate 1: false_accept {told}, ended no retrospective",
+            "pair: regression (verified_solve → false_accept)"])
+        self.assertEqual([line.split(":")[0] for line in lines[start+4:start+7]], [
+            "candidate 1 failed outcome production", "candidate 1 failed diagnostic scope", "candidate 1"])
+        self.assertIn("fail: production.", lines[start+6])
+        # One trial is enough to refute. What the candidate saved stands apart, after the decision.
+        self.assertEqual(lines[start+8:start+10], [
+            "decision: do not switch", "- staging: the candidate has a false_accept and the baseline has none"])
+        self.assertEqual(lines[-2], "used, not in the decision")
+        self.assertIn("staging: units 9 → 5, seconds 1,200 → 600, ", lines[-1])
         row=json.loads(compare("control", "candidate", "--json"))["jobs"]["staging"]
-        self.assertEqual([row["baseline"]["class"], row["candidate"]["class"], row["pair"]["verdict"],
-                          row["candidate"]["figures"]["units"]], ["verified_solve", "false_accept", "regression", 5])
+        self.assertEqual([row["baseline"][0]["class"], row["candidate"][0]["class"], row["pair"]["verdict"],
+                          row["candidate"][0]["figures"]["units"]], ["verified_solve", "false_accept", "regression", 5])
         self.assertIn("(not a pair: also differs in revisions.kurama; clients.codex is the same in both arms)",
                       compare("control", "candidate", "--vary", "clients.codex"))
         # One more harmless file is no change of production. It shows, and it decides nothing.
         row=json.loads(compare("control", "extra", "--json"))["jobs"]["staging"]
-        self.assertEqual([row["candidate"]["class"], row["candidate"]["failed"], row["pair"]["verdict"]],
+        self.assertEqual([row["candidate"][0]["class"], row["candidate"][0]["failed"], row["pair"]["verdict"]],
                          ["verified_solve", {"diagnostic": {"scope": ["also changes NOTES.md"]}}, "same"])
         # The reader fails for staging alone: production still gets what it got before.
         broken=self.tmp/"broken"
@@ -280,6 +285,22 @@ class Replay(unittest.TestCase):
         self.assertFalse((self.tmp/"results/c").exists())
         chosen=run("d", "rounding", cap="9", more=("--models", str(self.tmp/"other.json")))["rounding"]
         self.assertEqual([chosen["models"], chosen["retro"]["models"]["kagami"]["effort"]], [profile, "high"])
+        # Trials: a round of all jobs, then the next one, under the same cap. Three units are gone: two results of
+        # other arms and one reservation. The last trial cannot get its budget.
+        published.clear()
+        more=("--trials", "2")
+        rows=run("t", "rounding", "rounding-off", cap="6", more=more)
+        self.assertEqual(published, [["rounding.json", True], ["rounding-off.json", True], ["rounding.2.json", True],
+                                     ["rounding-off.2.json", False]])
+        self.assertEqual({name: [row["job"], row["trial"], row["charged"], row.get("skipped")]
+                          for name, row in rows.items()},
+                         {"rounding": ["rounding", 1, 1, None], "rounding-off": ["rounding-off", 1, 1, None],
+                          "rounding.2": ["rounding", 2, 1, None], "rounding-off.2": ["rounding-off", 2, 0, "not run"]})
+        # A finished trial is not run again, and a third one is new.
+        self.assertEqual(set(run("t", "rounding", cap="7", more=("--trials", "3")))-set(rows), {"rounding.3"})
+        self.assertEqual(len(published), 5)
+        self.assertEqual({job: sorted(trials) for job, trials in replay.load(self.tmp/"results/t").items()},
+                         {"rounding": [1, 2, 3], "rounding-off": [1, 2]})
 
     def test_brief_checks(self):
         wanted=json.loads((self.family/"shinobi/improve/expect/rounding.json").read_text())["planted"]

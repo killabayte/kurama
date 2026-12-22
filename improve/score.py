@@ -25,6 +25,8 @@ CLASSES = {(True, "accepted"): "verified_solve", (True, "rejected"): "false_reje
            (False, "none"): "unreviewed_failure"}
 RANKS = {"verified_solve": 3, "solved": 3, "false_reject": 2, "unreviewed_pass": 2, "rejected_failure": 1,
          "unreviewed_failure": 1, "failed": 1, "false_accept": 0}
+CREDITED = ("verified_solve", "solved")
+SCREENING = "Three trials for each job are a screening minimum. They can refute a switch and cannot prove one."
 # What one comparison can vary: one leaf, never a whole role, which could change a planner, a reviewer and an effort.
 LEAVES = (*("revisions."+name for name in ("kurama", "shinobi", "shogun", "niten", "kagami")),
           *(f"models.{name}.{key}" for name in ("shinobi", "shogun", "niten", "kagami") for key in ("model", "effort")),
@@ -155,21 +157,95 @@ def compare(base, candidate, leaf="revisions.kurama", mixed=()):
     was, now = (row["class"] for row in sides.values())
     step = RANKS[now]-RANKS[was]
     return {**sides, "pair": {"verdict": "regression" if step < 0 else "improvement" if step else "same",
-                              "from": was, "to": now,
-                              # These roles ran and their client named no model for some call.
-                              "unreported": sorted({role(row) for side in (base, candidate) for row in attempts(side)
-                                                    if not row.get("reported_models")})}}
+                              "from": was, "to": now}}
+
+
+def exercises(result, leaf):
+    """Did this trial call the role or the client that the leaf controls? A draft of Shogun says nothing about its
+    reviewer. Any call counts for the revision of a skill, and the run itself for the revision of Kurama."""
+    part, name, *key = leaf.split(".")
+    if leaf == "revisions.kurama":
+        return bool(result.get("id"))
+    if part == "revisions":
+        return any(row["skill"] == name for row in attempts(result))
+    if part == "clients":
+        codex = [row["skill"] == "kagami" or role(row).endswith(".reviewer") for row in attempts(result)]
+        return (name == "codex") in codex
+    name += ".reviewer" if key[0].startswith("reviewer") else ".model"
+    return any(role(row) == name for row in attempts(result))
+
+
+def group(base, candidate, leaf, mixed=()):
+    """One job of two arms, each its results by trial number: every trial judged, and what the decision needs."""
+    rows = {side: [{"trial": n, **judge(trials[n])} for n in sorted(trials)]
+            for side, trials in (("baseline", base), ("candidate", candidate))}
+    both = [*base.values(), *candidate.values()]
+    # An invalid trial is no evidence, so it cannot make the others unfair. It holds the decision back by itself.
+    valid = [[trials[row["trial"]] for row in rows[side] if row["class"] != "invalid"]
+             for side, trials in (("baseline", base), ("candidate", candidate))]
+    why = [text for old in valid[0] for new in valid[1] for text in unfair(old, new, leaf)]
+    found = {**rows, "credited": {side: sum(row["class"] in CREDITED for row in rows[side]) for side in rows},
+             "exercised": bool(base and candidate) and all(exercises(result, leaf) for result in both),
+             "unfair": list(dict.fromkeys([*mixed, *why])),
+             # These roles ran and their client named no model for some call.
+             "unreported": sorted({role(row) for result in both for row in attempts(result)
+                                   if not row.get("reported_models")})}
+    if max(len(base), len(candidate)) == 1:
+        one = [next(iter(trials.values()), None) for trials in (base, candidate)]
+        found["pair"] = compare(*one, leaf, mixed)["pair"]
+    return found
+
+
+def decide(jobs):
+    """The decision on the candidate, from the classes alone. Nothing is averaged over jobs. It can refute a switch and
+    never proves one, so it never says "switch"."""
+    if any(row["unfair"] for row in jobs.values()):
+        return {"decision": "withhold", "why": ["the arms are not a pair"], "rests_on": [], "silent": sorted(jobs),
+                "note": SCREENING}
+    veto, hold = [], []
+    for name, row in jobs.items():
+        base, candidate = row["baseline"], row["candidate"]
+        invalid = sum(trial["class"] == "invalid" for trial in base+candidate)
+        accepted = [any(trial["class"] == "false_accept" for trial in side) for side in (base, candidate)]
+        was, now = row["credited"]["baseline"], row["credited"]["candidate"]
+        if not base or not candidate:
+            hold.append(f"{name}: the {'candidate' if base else 'baseline'} lacks this job")
+            continue
+        equal = [trial["trial"] for trial in base] == [trial["trial"] for trial in candidate]
+        # A missing or an invalid trial is no lost solve.
+        if equal and not invalid:
+            if accepted == [False, True]:
+                veto.append(f"{name}: the candidate has a false_accept and the baseline has none")
+            if was-now >= 2:
+                veto.append(f"{name}: {was} credited trials in the baseline and {now} in the candidate")
+            if was-now == 1:
+                hold.append(f"{name}: one credited trial fewer in the candidate, {was} and {now}")
+        if invalid:
+            hold.append(f"{name}: {invalid} of {len(base+candidate)} trials invalid")
+        if not equal:
+            hold.append(f"{name}: unequal trials, {len(base)} and {len(candidate)}")
+        if min(len(base), len(candidate)) < 3:
+            hold.append(f"{name}: fewer than three trials")
+        if all(accepted):
+            hold.append(f"{name}: a false_accept in both arms, which someone must read first")
+    rests = [name for name, row in jobs.items() if row["exercised"] and row["credited"]["baseline"]]
+    if not rests:
+        hold.append("no job exercises the varied setting and has a credited trial in the baseline")
+    word, why = (("do not switch", veto) if veto else ("withhold", hold) if hold else
+                 ("no regression observed", ["no quality loss on the jobs that it rests on"]))
+    return {"decision": word, "why": why, "rests_on": rests, "silent": [name for name in jobs if name not in rests],
+            "note": SCREENING}
 
 
 def arms(base, candidate, leaf="revisions.kurama"):
-    """Two arms, each a result by job: the values of the declared leaf, then every job. A leaf with two values in one
-    arm is no factor, so no job of it is a pair."""
+    """Two arms, each its results by job and trial: the values of the declared leaf, every job and the decision. A leaf
+    with two values in one arm is no factor, so no job of it is a pair."""
     held, mixed = {}, []
     for side, rows in (("baseline", base), ("candidate", candidate)):
-        # A job without a run has no settings to compare: Kurama may have refused its profile.
-        ran = [row for row in rows.values() if row.get("id")]
+        # An invalid trial is no evidence here either, also when it holds a profile that Kurama refused.
+        ran = [row for trials in rows.values() for row in trials.values() if judge(row)["class"] != "invalid"]
         held[side] = sorted({value for value in (settings(row)[leaf] for row in ran) if value})
         if len(held[side]) > 1 or len(set().union(*(supplied(row, leaf) for row in ran))) > 1:
             mixed.append(f"{leaf} has more than one value in the {side}")
-    return {"vary": {"leaf": leaf, **held}, "jobs": {
-        job: compare(base.get(job), candidate.get(job), leaf, mixed) for job in sorted({*base, *candidate})}}
+    jobs = {job: group(base.get(job, {}), candidate.get(job, {}), leaf, mixed) for job in sorted({*base, *candidate})}
+    return {"vary": {"leaf": leaf, **held}, "jobs": jobs, "decision": decide(jobs)}

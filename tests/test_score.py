@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -203,33 +204,175 @@ class Score(unittest.TestCase):
                          ["also differs in supplied models.kagami.effort"])
         # A role that reports nothing leaves the pair, and the pair says so.
         for calls, silent in ((CALLS, []), (swap(3, reported_models=None), ["niten.model"])):
-            pair=score.compare(result(), other(calls=calls))["pair"]
-            self.assertEqual([pair["verdict"], pair["unreported"]], ["same", sorted(
+            row=score.group({1: result()}, {1: other(calls=calls)}, "revisions.kurama")
+            self.assertEqual([row["pair"]["verdict"], row["unreported"]], ["same", sorted(
                 silent+["kagami.model", "niten.reviewer", "shogun.model", "shogun.reviewer"])])
-        self.assertEqual(score.compare(result("usage", retro=dict(attempts=CALLS[:1])), other(result(
-            "usage", retro=dict(attempts=CALLS[:1]))))["pair"]["unreported"], [])
+        brief=result("usage", retro=dict(attempts=CALLS[:1]))
+        self.assertEqual(score.group({1: brief}, {1: other(brief)}, "revisions.kurama")["unreported"], [])
 
     def test_one_value_in_each_arm(self):
         leaf="models.kagami.effort"
-        base={"staging": result(), "import": result("import")}
-        high=lambda job, supplied="high": other(result(job), leaf, "high", [dict(CALLS[5], effort=supplied)])
+        base={"staging": {1: result()}, "import": {1: result("import")}}
+        high=lambda job, supplied="high": {1: other(result(job), leaf, "high", [dict(CALLS[5], effort=supplied)])}
         report=score.arms(base, {job: high(job) for job in base}, leaf)
         self.assertEqual([report["vary"], {row["pair"]["verdict"] for row in report["jobs"].values()}],
                          [{"leaf": leaf, "baseline": ["max"], "candidate": ["high"]}, {"same"}])
         # The second job ran with a third effort: neither job is about one change.
-        for second in (other(high("import"), leaf, "xhigh"), high("import", "xhigh")):
+        for second in ({1: other(high("import")[1], leaf, "xhigh")}, high("import", "xhigh")):
             report=score.arms(base, {"staging": high("staging"), "import": second}, leaf)
             self.assertEqual([row["pair"]["why"] for row in report["jobs"].values()],
                              [[f"not a pair: {leaf} has more than one value in the candidate"]]*2)
         # A job that was not run has no settings and changes nothing.
         skipped={"job": "import", "graph": None, "limit": 9, "skipped": "not run", "checks": {"run": ["not run"]}}
-        report=score.arms(base, {"staging": high("staging"), "import": skipped}, leaf)
+        report=score.arms(base, {"staging": high("staging"), "import": {1: skipped}}, leaf)
         self.assertEqual([row["pair"]["verdict"] for row in report["jobs"].values()], ["no pair", "same"])
         # Kurama refused the profile of this job, so it made no run.
         refused=result("import", id=None, models={"kagami": "high"}, checks={"run": ["no run was made"]})
-        report=score.arms(base, {"staging": high("staging"), "import": refused}, leaf)
+        report=score.arms(base, {"staging": high("staging"), "import": {1: refused}}, leaf)
         self.assertEqual([report["vary"]["candidate"], [row["pair"]["verdict"] for row in report["jobs"].values()]],
                          [["high"], ["no pair", "same"]])
+
+    def decision(self, base, candidate, leaf="revisions.kurama", value="k2", calls=None):
+        """The decision on two arms, each the trials of its jobs. The candidate differs in the leaf."""
+        number=lambda jobs, change: {job: {n: change(row) for n, row in enumerate(rows, 1) if row}
+                                     for job, rows in jobs.items()}
+        return score.arms(number(base, lambda row: row), number(candidate, lambda row: other(row, leaf, value, calls)),
+                          leaf)["decision"]
+
+    def test_decision(self):
+        good, bad, false=result(**PASS), result(wrong=["staging"]), result(wrong=["production"], **PASS)
+        solved, failed=result("usage"), result("usage", wrong=["stopped"])
+        found, lost=result("rounding"), result("rounding", wrong=["brief"])
+        void=result(checks={})
+        full={"staging": [good]*3, "usage": [solved]*3}
+        for name, base, candidate, word, why in (
+                ("a cheaper candidate with equal classes", {"staging": [dict(good, charged=9)]*3},
+                 {"staging": [dict(good, charged=1)]*3}, "no regression observed", None),
+                ("3 against 2", full, dict(full, staging=[good, good, bad]), "withhold",
+                 ["staging: one credited trial fewer in the candidate, 3 and 2"]),
+                ("3 against 1", full, dict(full, staging=[good, bad, bad]), "do not switch",
+                 ["staging: 3 credited trials in the baseline and 1 in the candidate"]),
+                ("wins on two jobs pay for no loss", {"staging": [good]*3, "usage": [failed]*3, "rounding": [lost]*3},
+                 {"staging": [good, bad, bad], "usage": [solved]*3, "rounding": [found]*3}, "do not switch",
+                 ["staging: 3 credited trials in the baseline and 1 in the candidate"]),
+                ("one false_accept", full, dict(full, staging=[good, good, false]), "do not switch",
+                 ["staging: the candidate has a false_accept and the baseline has none"]),
+                ("a false_accept in both", dict(full, staging=[good, good, false]),
+                 dict(full, staging=[good, false, good]), "withhold",
+                 ["staging: a false_accept in both arms, which someone must read first"]),
+                ("0 against 0", {"staging": [bad]*3}, {"staging": [bad]*3}, "withhold",
+                 ["no job exercises the varied setting and has a credited trial in the baseline"]),
+                ("two trials missing", {"staging": [good]*3}, {"staging": [good]}, "withhold",
+                 ["staging: unequal trials, 3 and 1", "staging: fewer than three trials"]),
+                ("two trials invalid", {"staging": [good]*3}, {"staging": [good, void, void]}, "withhold",
+                 ["staging: 2 of 6 trials invalid"]),
+                ("other trials", {"staging": [good]*3}, {"staging": [good, good, None, good]}, "withhold",
+                 ["staging: unequal trials, 3 and 3"]),
+                ("a job in one arm", full, {"staging": [good]*3}, "withhold", ["usage: the candidate lacks this job"]),
+                ("a veto beats a missing trial elsewhere", full, {"staging": [good, bad, bad], "usage": [solved]*2},
+                 "do not switch", ["staging: 3 credited trials in the baseline and 1 in the candidate"]),
+                ("a veto beats an invalid trial elsewhere", full,
+                 {"staging": [false]*3, "usage": [solved, solved, dict(result("usage", checks={}), conditions={})]},
+                 "do not switch", None),
+                ("two trials", {"staging": [good]*2}, {"staging": [good]*2}, "withhold",
+                 ["staging: fewer than three trials"]),
+                ("no result at all", {}, {}, "withhold", None)):
+            row=self.decision(base, candidate)
+            self.assertEqual(row["decision"], word, (name, row))
+            if why:
+                self.assertEqual(row["why"], why, name)
+        row=self.decision(dict(full, rounding=[lost]*3), dict(full, rounding=[lost]*3))
+        self.assertEqual([row["decision"], row["rests_on"], row["silent"]],
+                         ["no regression observed", ["staging", "usage"], ["rounding"]])
+        # The same classes and savings as in the first example, and a second change that nobody declared.
+        dear, cheap=dict(good, charged=9), dict(good, charged=1)
+        client=lambda row: dict(row, clients=dict(claude="2.1", codex="0.168"))
+        supplied=[*CALLS[:5], dict(CALLS[5], effort="high")]
+        for base, candidate, calls in (
+                ([dear]*3, [client(cheap)]*3, None), ([dear]*3, [cheap]*3, supplied),
+                ([dear]*3, [cheap, cheap, dict(cheap, limit=5)], None),  # one trial is enough
+                ([dear, dear, client(dear)], [cheap, cheap, client(cheap)], None)):  # both arms, halfway
+            row=self.decision({"staging": base}, {"staging": candidate}, calls=calls)
+            self.assertEqual([row["decision"], row["why"]], ["withhold", ["the arms are not a pair"]])
+        # Each of these trials is a fair pair with the baseline, and together they have two values of the leaf.
+        leaf="models.niten.effort"
+        rows={n: other(good, leaf, effort) for n, effort in enumerate(("low", "low", "medium"), 1)}
+        report=score.arms({"staging": dict.fromkeys((1, 2, 3), good)}, {"staging": rows}, leaf)
+        self.assertEqual([report["decision"]["why"], report["jobs"]["staging"]["unfair"]],
+                         [["the arms are not a pair"], [leaf+" has more than one value in the candidate"]])
+        # A trial that the runner broke keeps its run and its other revision. It cannot hide the loss on another job.
+        jobs=lambda staging, usage, value: {job: {n: other(row, value=value) for n, row in enumerate(rows, 1)}
+                                            for job, rows in (("staging", staging), ("usage", usage))}
+        candidate=jobs([good, bad, bad], [solved]*3, "k2")
+        candidate["usage"][3]=other(dict(solved, checks={"runner": ["the runner failed"]}), value="k3")
+        report=score.arms(jobs([good]*3, [solved]*3, "k1"), candidate)
+        self.assertEqual([report["decision"]["decision"], report["vary"]["candidate"]], ["do not switch", ["k2"]])
+
+    def test_exercised(self):
+        # The calls of CALLS that each kind of leaf controls: research, draft, plan review, work, code review, Kagami.
+        for leaf, controls in {
+                "revisions.shinobi": [0], "revisions.shogun": [1, 2], "revisions.niten": [3, 4], "revisions.kagami": [5],
+                "models.shinobi.model": [0], "models.shogun.effort": [1], "models.shogun.reviewer": [2],
+                "models.shogun.reviewer_effort": [2], "models.niten.model": [3], "models.niten.reviewer_effort": [4],
+                "models.kagami.effort": [5], "clients.claude": [0, 1, 3], "clients.codex": [2, 4, 5]}.items():
+            hit=[score.exercises(result(retro=dict(attempts=[row])), leaf) for row in CALLS]
+            self.assertEqual([n for n, each in enumerate(hit) if each], controls, leaf)
+        self.assertEqual([score.exercises(result(retro=None, id=run), "revisions.kurama") for run in ("a", None)],
+                         [True, False])
+        # A planner leaf with research jobs only, and a reviewer leaf where only the draft ran.
+        research=result("rounding", retro=dict(attempts=CALLS[:1]))
+        row=self.decision({"rounding": [research]*3}, {"rounding": [research]*3}, "models.shogun.model", "another")
+        self.assertEqual([row["decision"], row["rests_on"], row["silent"]], ["withhold", [], ["rounding"]])
+        whole, draft=result(**PASS), result(retro=dict(attempts=CALLS[:2]), **PASS)
+        for trials, rests in (([whole]*3, ["staging"]), ([draft]*3, []), ([whole, whole, draft], [])):
+            row=self.decision({"staging": [whole]*3}, {"staging": trials}, "models.shogun.reviewer", "gpt-6")
+            self.assertEqual([row["rests_on"], row["decision"]],
+                             [rests, "no regression observed" if rests else "withhold"])
+
+    def test_summary_holds_no_foreign_text(self):
+        # Every string of a saved result is the marker, but for the few words that the scorer reads.
+        words={"job", "graph", "phase", "verdict", "skill", "action", "status", "changed_sources"}
+        def plant(value, key=None):
+            if isinstance(value, dict):
+                return {name: plant(each, name) for name, each in value.items()}
+            if isinstance(value, list):
+                return [plant(each, key) for each in value]
+            return "PLANTED | text" if isinstance(value, str) and key not in words else value
+        text="free text"
+        full=dict(result(wrong=["production"], **PASS), brief={"summary": text, "findings": [{"claim": text}]},
+                  plan=text, reason=text, error=text, changed=[text], options=[{"text": text}],
+                  settings={"before": {"error": text}},
+                  rejection={"brief": [text], "import_said": [text]}, charged=8, arm=text,
+                  steps=[{"command": text, "error": text, "reason": text}],
+                  checkpoint={"next": "approve RUN KEY", "existing": [{"claim": text}]})
+        full["checks"].update(scope=[text], accepted=[], unlisted=[text])
+        full["retro"].update(outcome=text, first_pass=True, time={"wall_seconds": 60, "call_seconds": {"value": 50}},
+                             counts={"repairs": 1, "revisions": text}, skills=[])
+        with tempfile.TemporaryDirectory() as tmp:
+            for arm in ("PLANTED-a", "PLANTED-b"):
+                (Path(tmp)/arm).mkdir()
+                for n in range(1, 4):
+                    replay.publish(Path(tmp)/arm/f"staging.{n}.json", dict(plant(full), trial=n))
+            said={}
+            for form in ("--summary", "--json"):
+                with patch("sys.argv", ["replay.py", "--results", tmp, "compare", "PLANTED-a", "PLANTED-b", form]), \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    replay.main()
+                said[form]=out.getvalue()
+        self.assertIn("PLANTED", said["--json"])  # the private report has the failure texts
+        self.assertIn("a screening minimum", json.loads(said["--json"])["decision"]["note"])
+        self.assertIn("a screening minimum", said["--summary"])
+        self.assertNotIn("PLANTED", said["--summary"])
+        self.assertIn("| staging | baseline | false_accept, false_accept, false_accept | 0 of 3 | 3 of 3 | 3 | ? | yes "
+                      "| production, scope | 24 | 180 | ? | ? | ? | ? |", said["--summary"])
+        self.assertIn("Decision: withhold", said["--summary"])
+
+    def test_totals_round_once(self):
+        paid=lambda usd: dict(seconds=dict(value=1, measured=1), usd=dict(value=usd, measured=1))
+        rows=[{"figures": replay.figures(result(retro=dict(skills=[paid(usd)])))} for usd in (0.014, 0.014, 0.014)]
+        self.assertEqual(replay.total(rows, "usd"), "0.04")
+        rows[0]["figures"]["usd"]=None
+        self.assertEqual([replay.total(rows, "usd"), replay.total([], "usd")], ["0.03 (2 of 3)", "-"])
 
     def test_whole_role_is_refused(self):
         # A planner, a reviewer and their efforts at once are no single factor.
