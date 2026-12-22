@@ -2,7 +2,10 @@
 
 - When Shinobi refuses a cited file because it holds a possible credential or has a private name, Kurama researches once more by itself and gives the researcher the reason. Before, the run paused at `needs_input` with a reason that only `resume ID --retry` could act on. The standalone Shinobi skill corrects such a citation in its own session. The automatic call happens once until a brief is ready. It costs one call unit and one of the `--max-repairs`, and `--max-repairs 0` switches it off. A second refusal and every other rejection pause as before.
 - `retro` counts automatic correction decisions as `corrections`, separately from the operator's `retries`. The call itself counts when Hakke reserves it.
-- Runs and approval keys of 1.5.0 work unchanged.
+- Runs and approval keys of 1.4.0 and 1.5.0 work unchanged. See [how to upgrade and roll back](upgrade.md).
+- Codex 0.145 or later is needed: the current Shogun, Niten, Kagami and Tengu start their reviewers with a setting that older versions do not have.
+- Known limit: nothing tells the Niten lead to repeat a browser check after a later edit or to name the version it saw. When a criterion needs a browser, read `checks_and_observations` in `niten/*/reviews/final-*/request.json` under the run's `plan` folder. Repeat the check if the notes do not show that it saw the final files.
+- This release includes 1.5.0, which has no tag of its own.
 
 # Kurama 1.5.0 · 2026-12-21
 

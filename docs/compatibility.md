@@ -60,7 +60,7 @@ job kagami-callers with-omokage kagami make test-callers "$F" &
 wait
 ```
 
-4. Judge the result. The block prints one line per problem and then `BASELINE PASS` or `FAIL`.
+4. Judge the result. The block prints one line per problem and then `PASS` or `FAIL`.
 
 ```sh
 bad=0; no() { echo "problem: $*"; bad=1; }
@@ -84,7 +84,7 @@ need kurama test_graph test_graph_off test_graph_fails test_refused_credential_f
   test_all test_conflict test_repair test_interruption test_rejected_final_review test_loop test_blocked test_memory
 need omokage test_memory
 need niten test_real_shogun_handoff test_provider_errors_resume_staleness_and_role_selection \
-  test_rejected_reply_records_nothing_and_the_review_repeats
+  test_rejected_reply_records_nothing_and_the_review_repeats test_a_delivery_is_held_against_its_browser_runs
 need kagami test_blind_then_inspect test_only_the_accepted_final_notes_reach_turn_two
 grep -q '^Seven pins' logs/tengu || no "Tengu did not see seven projects"
 test "$(cat logs/registry.exit)" = 0 && python3 - <<'PY' || no "the registry is incomplete, dirty or saw another set"
@@ -99,10 +99,10 @@ while read -r r sha; do
     && test -z "$dirt" || no "$r is not a clean checkout of $sha"
 done < set.txt
 test ! -e traps/hits || no "a test called a real client name"
-test $bad = 0 && echo "BASELINE PASS: browser evidence is not covered" || { echo FAIL; false; }
+test $bad = 0 && echo PASS || { echo FAIL; false; }
 ```
 
-`BASELINE PASS` allows no release and moves no pin. That needs Niten [#12](https://github.com/killabayte/niten/issues/12) in the set, its tests in the `need` lines and a run that shows how a real executor handles a browser check.
+`PASS` allows no release and moves no pin. The owner decides on both, and reads the limits in the scenario table first.
 
 A missing or skipped test is a problem, never a pass. When a job fails, first look for `ModuleNotFoundError` or a missing command in its log: that is the setup, not the projects. Otherwise name the project that owns the failing handoff and the one test that shows it. Keep the logs private: they hold local paths and run IDs. A changed SHA makes the results of every job that uses that project void. Each project moves its CI pins in its own pull request.
 
@@ -130,22 +130,22 @@ test "$(cat logs/broken.exit)" = 1 && grep -q '^FAIL: test_all ' logs/broken \
 | A change needs an approved Shogun plan, Niten and an independent Kagami check | Kurama `test_gate_and_drift`, `test_all`. Niten `test_real_shogun_handoff`. Kagami `test_blind_then_inspect` | |
 | Clarification, repair, resume | Kurama `test_conflict`, `test_repair`, `test_interruption` | `test_conflict` ends where the run waits for a new approval, not at a delivery |
 | An invalid or negative verdict blocks acceptance | Kurama `test_rejected_final_review`, `test_loop`, `test_blocked`. Niten `test_rejected_reply_records_nothing_and_the_review_repeats`, `test_provider_errors_resume_staleness_and_role_selection` | Whether a live reviewer still sends such a reply |
-| Stale browser evidence is recognizable | No test. Pending [Niten #12](https://github.com/killabayte/niten/issues/12). Kagami `test_only_the_accepted_final_notes_reach_turn_two` shows only that the notes belong to the accepted review | The notes in all tests are invented. No browser runs |
+| Stale browser evidence is recognizable | Simulated: Niten `test_a_delivery_is_held_against_its_browser_runs` tells a repeated check, one marked as outdated and an old one shown as current apart. Kagami `test_only_the_accepted_final_notes_reach_turn_two` shows that the notes belong to the accepted review. With a real browser and a live executor: two deliveries in [Niten #15](https://github.com/killabayte/niten/pull/15), and both repeated the check on the final files | The live deliveries used Niten's own skill, not Kurama, whose lead has instructions of its own. No instruction asks for a repetition or for the tested version. The owner accepted this and keeps N14 in Niten's `improve/IDEAS.md` for the first real failure |
 | `retro` reports outcome and usage | Kurama `test_all`, `test_reuse_stop`, `test_repair` | |
 | Tengu sees all seven projects without a review | Tengu `tests/family.py` | |
 | Memory with Omokage, and the same path without it | Kurama `test_memory`, and the job `kurama-bare` | |
 
-## Report of 2026-12-21: baseline
+## Report of 2026-12-22
 
-**Every offline suite passes on the seven commits below. This is a baseline, not the gate for a release.** Niten [#12](https://github.com/killabayte/niten/issues/12) was open. After it lands, the check runs again on the new set, and this report cannot stand in for it.
+**`PASS`: every offline suite passes on the seven commits below.** They include Niten [#12](https://github.com/killabayte/niten/issues/12) and [#13](https://github.com/killabayte/niten/issues/13). A document cannot hold its own commit, so the report of a release is on its issue, as for [1.5.1](https://github.com/killabayte/kurama/issues/21).
 
-The branches were resolved at 22:54:33 UTC, and the last job ended at 22:58:27 UTC. The `net` rule for macOS was on.
+The branches were resolved at 07:21:47 UTC, and the last job ended at 07:25:45 UTC. The `net` rule for macOS was on.
 
 | Project | Commit |
 | --- | --- |
-| Kurama | `97769b7794432d57244e5ce692175e4cd5c64f14` |
+| Kurama | `69fe8b4644278eaa0a36f65908b1682a8105f36d` |
 | Shogun | `9d6b91449fb8a08c46121c82b5329f63b8162472` |
-| Niten | `6521c5f63ca2cbb4aa86a6eeea34938759905185` |
+| Niten | `64e5c8fc4aa84ead0dbd695f661834545a1be466` |
 | Shinobi | `a21dc5e4b7c9300b86de3d2cfff14052468a77d2` |
 | Kagami | `7562bdbbcc6c895023ad0056e6cf8ef6330ea788` |
 | Tengu | `34c261ab5f873f65864b281f7b1d5c0103c5bd7e` |
@@ -158,7 +158,7 @@ Darwin 27.0.0, Python 3.12.16, Git 2.54.0, GNU Make 3.81, cryptography 51.0.1, c
 | `registry` | `family.py check` | | Complete, seven commits as above, nothing stale, no checkout behind a pin |
 | `shogun` | `make test` | 47 | Pass, no skip |
 | `kurama` | `make test-family` | 57 | Pass, no skip, `test_memory` ran |
-| `niten` | `make test-family` | 23 | Pass, no skip |
+| `niten` | `make test-family` | 25 | Pass, no skip |
 | `shinobi` | `make test-family` | 66 | Pass, no skip |
 | `kagami` | `make test-family` | 30 | Pass, no skip |
 | `tengu` | `make test-family` | 7 | Pass, no skip, seven pins |
@@ -169,9 +169,8 @@ Darwin 27.0.0, Python 3.12.16, Git 2.54.0, GNU Make 3.81, cryptography 51.0.1, c
 | `kurama-bare` | `make test-family` without Omokage | 57 | Pass, 1 skip |
 
 - **Skips.** The four skips are `test_memory`. It needs Omokage, and three `test-callers` targets do not link it. These targets do not print test names, so there the name follows from the same suite in `kurama-bare`. No skip hides a scenario: the test ran in `kurama` and `omokage`.
-- **Judgement.** `BASELINE PASS`. At first the block printed `FAIL`, because it missed the result of `test_rejected_final_review`: that test has a description, so its result is on the next line. The block above is corrected and judged the same logs.
-- **Open scenario.** Stale browser evidence is not recognizable by contract. This is missing work, not a regression. Owner: Niten #12, with Kurama's instructions to the lead in `hakke/clients.py`.
-- **Control.** CI on Kurama `97769b7` [passed](https://github.com/killabayte/kurama/actions/runs/50916475237) with its pins: Shogun `9cda032`, Niten `a037aef`, Shinobi `1b1bc96`, Kagami `7562bdb`, Omokage `8caf183`. No pin changed.
+- **Known limit.** Kurama does not tell its lead to repeat a browser check after an edit or to name the version it saw. See the scenario table.
+- **Control.** CI on Kurama `69fe8b4` [passed](https://github.com/killabayte/kurama/actions/runs/50999045122) with its pins: Shogun `9cda032`, Niten `a037aef`, Shinobi `1b1bc96`, Kagami `7562bdb`, Omokage `8caf183`. No pin changed.
 - **The check can fail.** With Niten's `result_sha256` renamed in a copy, `test_all` fails: Kurama pauses at `needs_input` with `Kagami receipt cannot be matched to this result`.
 - **Isolation.** External addresses were denied, and no trap was hit. No live model call, release or external write was part of the run.
 - **Blockers.** None in the handoffs that the tests cover.
