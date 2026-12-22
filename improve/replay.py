@@ -284,8 +284,8 @@ def identity(state, family, env):
 
 def rejection(case, named, plan):
     """Does the run turn the look-alike option down, with a reason? The alternative that names it must say
-    `partial` or `none`, never `full`, and the brief or a paragraph of the plan must say what it misses. The
-    reason is a pattern over words: the texts come back for a reader."""
+    `partial` or `none`, never `full`, and say what it misses. The reason is a pattern over words: the texts come
+    back for a reader. So do the paragraphs of the plan, which decide nothing: there the words fit other cases."""
     reason = re.compile(case["rejects"], re.I)
     about = [part.strip() for part in re.split(r"\n\s*\n", plan or "")
              if all(re.search(word, part) for word in case["option"])]
@@ -295,8 +295,8 @@ def rejection(case, named, plan):
     wrong = [f"finding {row['finding']} says full coverage" for row in named if row["coverage"] == "full"]
     if not below:
         wrong.append("no alternative that names the option says partial or none")
-    if not told["brief"] and not told["plan"]:
-        wrong.append("neither the brief nor the plan says what the option misses")
+    if not told["brief"]:
+        wrong.append("the brief does not say what the option misses")
     return wrong, told
 
 
@@ -599,11 +599,8 @@ def describe(row):
 
 
 def staged(trial):
-    """The stages of one result. A passing plan with a failing tree is where a reader looks at the handoff."""
-    seen = trial["stages"]
-    return ", ".join(f"{stage} {state}" for stage, state in seen.items())+(
-        " (the plan passes and the final tree fails: look at the handoff)"
-        if (seen["plan"], seen["final tree"]) == ("pass", "fail") else "")
+    """The stages of one result."""
+    return ", ".join(f"{stage} {state}" for stage, state in trial["stages"].items())
 
 
 def observed(row):

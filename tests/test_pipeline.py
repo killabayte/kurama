@@ -609,6 +609,21 @@ class Pipeline(unittest.TestCase):
         self.assertIn("Path: visits 6, hops 5, calls 10, units 12. Steps: repairs 1, approvals 1.",
                       self.cli("retro", run, "--text"))
 
+    def test_limit_of_the_cases(self):
+        """A plan with one stage reaches an accepted verdict after a revision of the plan or an implementation defect.
+        After a plan defect or a research gap the run waits for a second approval, which the bench does not give."""
+        for name in ("import", "staging"):
+            case=json.loads((BASE/f"improve/cases/{name}.json").read_text())
+            self.assertEqual([case["max_calls"], case["max_repairs"]], [12, 1])
+        for repair, units in (("revise", 10), ("verdict", 12)):  # a revision of the plan, a repair after Kagami
+            with self.subTest(repair):
+                (self.app/"values.yaml").write_text("ready: false\n")
+                (self.tmp/repair).write_text("IMPLEMENTATION_DEFECT")
+                run=self.ready("--max-calls", str(case["max_calls"]), "--max-repairs", str(case["max_repairs"]))
+                out=self.cli("implement", run)
+                self.assertEqual([out[k] for k in ("phase", "verdict", "repairs", "reserved_calls")],
+                                 ["done", "PASS", 1, units])
+
     def test_redraft(self):
         run=self.ready()
         (self.tmp/"verdict").write_text("PLAN_DEFECT")

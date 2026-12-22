@@ -195,11 +195,9 @@ def stages(result):
     seen = {stage: {"checks": {}, "counts": {}} for stage in STAGES}
     seen["brief"]["checks"] = {name: checks[name] for name in ("brief", "option", "graph", "reaches") if name in checks}
     told = result.get("rejection")
-    if told is not None:  # the case has an option that looks like the answer: who says what it misses?
+    if told is not None:  # the case has an option that looks like the answer: does the brief say what it misses?
         full = any(row.get("coverage") == "full" for row in result.get("options") or [])
         seen["brief"]["checks"]["brief_reason"] = bool(told.get("brief")) and not full
-        if result.get("plan"):
-            seen["plan"]["checks"]["plan_reason"] = bool(told.get("plan"))
     calls = [row for row in attempts(result) if row.get("status") not in ("reserved", "interrupted")]
     drafts = [row for row in calls if row["skill"] == "shogun" and row.get("action") == "draft"]
     if drafts:
