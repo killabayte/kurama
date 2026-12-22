@@ -41,7 +41,7 @@ def graph(node):
 
 if "--json-schema" in args:
     spec=json.loads(arg("--json-schema"))["properties"]
-    assert arg("--model") == "claude-opus-5-5"
+    assert arg("--model") == "claude-opus-5-6"
     role="shinobi" if "english" in spec else "shogun" if "plan" in spec else "niten"
     assert seen in ([], [role]), "memory reached another reader"
     if seen:
@@ -54,7 +54,7 @@ if "--json-schema" in args:
         assert finding["properties"]["coverage"]["enum"] == ["full", "partial", "none"]
         assert "coverage" not in finding["required"]
         assert spec["reuse"] == {"type": "integer"} and "reuse" not in json.loads(arg("--json-schema"))["required"]
-        assert arg("--effort") == "xhigh" and "Bash" in arg("--disallowedTools")
+        assert arg("--effort") == "high" and "Bash" in arg("--disallowedTools")
         assert "requirement" in prompt and "set reuse to the number" in prompt
         packet=json.loads(prompt.split("\n")[-1])
         assert ("--strict-mcp-config" in args) == packet["local_only"]
@@ -104,14 +104,14 @@ if "--json-schema" in args:
             del data["findings"][1]["coverage"]
     elif "plan" in spec:
         event("shogun")
-        assert arg("--effort") == "xhigh"
+        assert arg("--effort") == "high"
         plan="## Stage 1: Set readiness\nCheck: read values. Expect: enabled.\n"
         if os.getenv("TWO"):
             plan += "## Stage 2: Document it\nCheck: read documentation. Expect: accurate.\n"
         data=dict(plan=plan, message="Final draft", requests=[])
     else:
         event("work")
-        assert Path.cwd() == fixture/"app" and arg("--effort") == "xhigh"
+        assert Path.cwd() == fixture/"app" and arg("--effort") == "high"
         assert "use what the project already has" in prompt and "build no other design" in prompt
         assert "--mcp-config" not in args
         work=json.loads(prompt.split("\n")[-1])

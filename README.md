@@ -90,15 +90,15 @@ Check before you commit. `verify ID` checks a complete result again and stops be
 
 | Stage | Requested profile in [models.json](models.json) |
 | --- | --- |
-| Shinobi research | Claude Opus 5.5 · xhigh |
-| Shogun plan and review | Claude Opus 5.5 · xhigh + Codex Astra 6.3 · xhigh |
-| Niten implementation and review | Claude Opus 5.5 · xhigh + Codex Astra 6.3 · xhigh |
+| Shinobi research | Claude Opus 5.6 · high |
+| Shogun plan and review | Claude Opus 5.6 · high + Codex Astra 6.3 · xhigh |
+| Niten implementation and review | Claude Opus 5.6 · high + Codex Astra 6.3 · xhigh |
 | Kagami acceptance | Codex Astra 6.3 · max, two turns in one new thread |
 
 | Option | Effect |
 | --- | --- |
 | `--family PATH` or `KURAMA_FAMILY` | Parent of the sibling clones. Defaults to Kurama’s parent. |
-| `--models FILE` | Use a copy of the manifest for a new run. Put global options before the command. |
+| `--models FILE` | Use a copy of the manifest for a new run. Put global options before the command. Kurama accepts Shinobi only at `high`, so change that row in a copy that still says `xhigh`. |
 | `KURAMA_HOME` | Private state directory outside targets. Defaults to `$XDG_STATE_HOME/kurama` or `~/.local/state/kurama`. |
 | `--repo PATH` / `--turns` | Add an authorized worktree per flag or pass ordered user messages as a JSON array on stdin. |
 | `--memory FILE` | Add one Omokage context packet per reader. See [project memory](#project-memory). |
