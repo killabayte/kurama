@@ -105,8 +105,11 @@ class Replay(unittest.TestCase):
         # One trial is enough to refute. What the candidate saved stands apart, after the decision.
         self.assertEqual(lines[start+8:start+10], [
             "decision: do not switch", "- staging: the candidate has a false_accept and the baseline has none"])
-        self.assertEqual(lines[-2], "used, not in the decision")
-        self.assertIn("staging: units 9 → 5, seconds 1,200 → 600, ", lines[-1])
+        self.assertEqual(lines[start+13:start+17], [
+            "spend of all results, not in the decision",
+            "staging, for each verified solve (1 in 1 results → 0 in 1 results)",
+            "units reserved: 9 | no verified solve, reserved 5 units, not compared",
+            "seconds: 1,200 | in all 600, not compared"])
         row=json.loads(compare("control", "candidate", "--json"))["jobs"]["staging"]
         self.assertEqual([row["baseline"][0]["class"], row["candidate"][0]["class"], row["pair"]["verdict"],
                           row["candidate"][0]["figures"]["units"]], ["verified_solve", "false_accept", "regression", 5])
@@ -234,6 +237,10 @@ class Replay(unittest.TestCase):
         line=replay.figures(fresh)
         self.assertEqual([line["outcome"], line["units"], line["graph"], line["failed"]],
                          ["incomplete", 1, "1 asked, 1 answered", []])
+        spent=line["spend"]
+        self.assertEqual([[spent[key]["measured"], spent[key]["calls"], spent[key]["unknown"]]
+                          for key in ("units", "wall_s", "claude_in", "codex_in", "usd")],
+                         [[0, 0, {}], [0, 0, {}], [1, 1, {}], [0, 0, {}], [1, 1, {}]])
         self.assertEqual([bool(broken["id"]), broken["charged"], broken["phase"], "exited 4" in
                           broken["steps"][0]["error"], broken["brief"]], [True, 1, "research", True, None])
         self.assertEqual([crashed["charged"], crashed["id"], list(crashed["checks"])], [0, None, ["runner"]])

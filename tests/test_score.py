@@ -53,6 +53,33 @@ def other(row=None, leaf="revisions.kurama", value="k2", calls=None):
     return row
 
 
+def told(calls, value, measured=None):
+    """One counter as `retro` gives it: `value` for each call that reported it."""
+    measured=calls if measured is None else measured
+    return {"value": value*measured if measured else None, "measured": measured}
+
+
+def used(usd=(1, 0, 1, 0), seconds=600, codex=(1, 2, 1), unread=0, calls=None, **fields):
+    """The retrospective of a delivery with seven calls, in the shape of hakke/retro.py. Each call reports 100 tokens
+    in and 10 out, and `usd` says how many calls of each skill report half a dollar."""
+    tokens=lambda n, **more: dict(calls=n, input_tokens=told(n, 100), output_tokens=told(n, 10), **more)
+    plans=dict(unread_plans=unread)
+    skills=[dict(skill="shinobi", calls=1, claude=tokens(1)),
+            dict(skill="shogun", calls=2, claude=tokens(1, **plans), codex=tokens(codex[0], **plans)),
+            dict(skill="niten", calls=3, claude=tokens(1), codex=tokens(codex[1], **plans)),
+            dict(skill="kagami", calls=1, codex=tokens(codex[2]))]
+    for row, measured in zip(skills, usd):
+        row["usd"]=told(row["calls"], 0.5, measured)
+    return dict(attempts=calls or [*CALLS[:4], call("niten", "review.1"), *CALLS[4:]], skills=skills,
+                time=dict(wall_seconds=seconds), outcome="accepted", **fields)
+
+
+def studied(**fields):
+    """The retrospective of a research job: one Claude call."""
+    return dict(attempts=CALLS[:1], skills=used()["skills"][:1], time=dict(wall_seconds=60), outcome="needs_input",
+                **fields)
+
+
 PASS=dict(phase="done", verdict="PASS")
 DEFECT=dict(verdict="IMPLEMENTATION_DEFECT")
 
@@ -227,10 +254,11 @@ class Score(unittest.TestCase):
         report=score.arms(base, {"staging": high("staging"), "import": {1: skipped}}, leaf)
         self.assertEqual([row["pair"]["verdict"] for row in report["jobs"].values()], ["no pair", "same"])
         # Kurama refused the profile of this job, so it made no run.
-        refused=result("import", id=None, models={"kagami": "high"}, checks={"run": ["no run was made"]})
-        report=score.arms(base, {"staging": high("staging"), "import": {1: refused}}, leaf)
-        self.assertEqual([report["vary"]["candidate"], [row["pair"]["verdict"] for row in report["jobs"].values()]],
-                         [["high"], ["no pair", "same"]])
+        for models in ({"kagami": "high"}, {"kagami": {"effort": ["high"]}}, ["kagami"]):
+            refused=result("import", id=None, models=models, checks={"run": ["no run was made"]})
+            report=score.arms(base, {"staging": high("staging"), "import": {1: refused}}, leaf)
+            self.assertEqual([report["vary"]["candidate"], [row["pair"]["verdict"] for row in report["jobs"].values()]],
+                             [["high"], ["no pair", "same"]])
 
     def decision(self, base, candidate, leaf="revisions.kurama", value="k2", calls=None):
         """The decision on two arms, each the trials of its jobs. The candidate differs in the leaf."""
@@ -344,10 +372,10 @@ class Score(unittest.TestCase):
                   settings={"before": {"error": text}},
                   rejection={"brief": [text], "import_said": [text]}, charged=8, arm=text,
                   steps=[{"command": text, "error": text, "reason": text}],
-                  checkpoint={"next": "approve RUN KEY", "existing": [{"claim": text}]})
+                  checkpoint={"next": "approve RUN KEY", "existing": [{"claim": text}]},
+                  retro=used(codex=(1, 1, 1), unread=1))
         full["checks"].update(scope=[text], accepted=[], unlisted=[text])
-        full["retro"].update(outcome=text, first_pass=True, time={"wall_seconds": 60, "call_seconds": {"value": 50}},
-                             counts={"repairs": 1, "revisions": text}, skills=[])
+        full["retro"].update(outcome=text, first_pass=True, counts={"repairs": 1, "revisions": text})
         with tempfile.TemporaryDirectory() as tmp:
             for arm in ("PLANTED-a", "PLANTED-b"):
                 (Path(tmp)/arm).mkdir()
@@ -363,16 +391,186 @@ class Score(unittest.TestCase):
         self.assertIn("a screening minimum", json.loads(said["--json"])["decision"]["note"])
         self.assertIn("a screening minimum", said["--summary"])
         self.assertNotIn("PLANTED", said["--summary"])
+        known="at least 900 (9 of 12 calls reported; plan statistics that could not be read: 6)"
         self.assertIn("| staging | baseline | false_accept, false_accept, false_accept | 0 of 3 | 3 of 3 | 3 | ? | yes "
-                      "| production, scope | 24 | 180 | ? | ? | ? | ? |", said["--summary"])
+                      "| production, scope | 24 | 1,800 | at least 900 (plan statistics that could not be read: 3) | ",
+                      said["--summary"])
+        self.assertIn(f" | {known} | ", said["--summary"])
+        # A job that the cap skipped spent nothing, and it shows no zeros.
+        absent=result(checks={"run": ["not run"]}, charged=0, retro=None, id=None, skipped="not run")
+        report=score.arms({"staging": {1: absent}}, {"staging": {1: absent}})
+        for trial in (*report["jobs"]["staging"]["baseline"], *report["jobs"]["staging"]["candidate"]):
+            trial["figures"]=replay.figures(absent)
+        self.assertIn("| staging | baseline | invalid | 0 of 1 | - | ? | ? | no | run | - | - | - | - | - | - |",
+                      replay.summary(report))
         self.assertIn("Decision: withhold", said["--summary"])
 
-    def test_totals_round_once(self):
-        paid=lambda usd: dict(seconds=dict(value=1, measured=1), usd=dict(value=usd, measured=1))
-        rows=[{"figures": replay.figures(result(retro=dict(skills=[paid(usd)])))} for usd in (0.014, 0.014, 0.014)]
-        self.assertEqual(replay.total(rows, "usd"), "0.04")
-        rows[0]["figures"]["usd"]=None
-        self.assertEqual([replay.total(rows, "usd"), replay.total([], "usd")], ["0.03 (2 of 3)", "-"])
+    def test_spend_of_one_result(self):
+        # Known value, calls that reported it, calls, and what is unknown.
+        say=lambda row: {metric: [cell["value"], cell["measured"], cell["calls"], cell["unknown"]]
+                         for metric, cell in score.spend(row).items()}
+        whole={"units": [8, 0, 0, {}], "wall_s": [600, 0, 0, {}], "claude_in": [300, 3, 3, {}],
+               "claude_out": [30, 3, 3, {}], "codex_in": [400, 4, 4, {}], "codex_out": [40, 4, 4, {}],
+               "usd": [1.0, 2, 7, {}]}
+        self.assertEqual(say(result(charged=8, retro=used())), whole)
+        self.assertEqual(say(result(charged=8, retro=used(), charged_unknown=False)), whole)
+        # `charged` is the whole limit here, and nobody knows what the run reserved.
+        self.assertEqual(say(result(charged=9, retro=used(), charged_unknown=True)), dict(
+            whole, units=[None, 0, 0, {"results whose account could not be read": 1}]))
+        lost=[None, 0, 0, {"results without a retrospective": 1}]
+        self.assertEqual(say(result(charged=3, retro=None)), dict(dict.fromkeys(whole, lost), units=[3, 0, 0, {}]))
+        # The last review never came back: Niten counts one review, Hakke reserved two, and the clock stopped before it.
+        calls=[*CALLS[:4], call("niten", "review.1", status="recorded"),
+               call("niten", "review.final", status="reserved")]
+        row=say(result(charged=7, retro=dict(used(codex=(1, 1, 0), calls=calls), outcome="unfinished_call")))
+        self.assertEqual([row["wall_s"], row["codex_in"], row["claude_in"]],
+                         [[600, 0, 0, {"results with an unfinished call": 1}], [200, 2, 3, {}], [300, 3, 3, {}]])
+        # Shogun counts a review and a consultation. They do not stand in for the review that was interrupted.
+        calls=[*CALLS[:2], call("shogun", "review", status="interrupted"), *CALLS[2:4], call("niten", "review.1"),
+               *CALLS[4:]]
+        self.assertEqual(say(result(retro=used(codex=(2, 2, 1), calls=calls)))["codex_in"], [500, 5, 6, {}])
+        # One of two finished Codex calls of Shogun reported no tokens. Then the two holes together.
+        for more, told in (({}, [400, 4, 5, {}]), ({"calls": calls}, [400, 4, 6, {}])):
+            retro=used(**more)
+            retro["skills"][1]["codex"].update(calls=2)
+            self.assertEqual(say(result(retro=retro))["codex_in"], told)
+        # Hakke counts its own calls itself: one of the two of the researcher was interrupted.
+        retro=studied()
+        retro["attempts"]=[dict(CALLS[0], status="interrupted"), dict(CALLS[0], status="recorded")]
+        retro["skills"][0]["claude"].update(calls=2)
+        self.assertEqual(say(result("rounding", retro=retro))["claude_in"], [100, 1, 2, {}])
+        # The statistics of the plan could not be read.
+        self.assertEqual(say(result(retro=used(codex=(1, 0, 1), unread=1)))["codex_in"],
+                         [200, 2, 4, {"plan statistics that could not be read": 2}])
+        # No call of a client is no unknown.
+        row=say(result("rounding", charged=1, retro=studied()))
+        self.assertEqual([row["claude_in"], row["codex_in"], row["usd"]],
+                         [[100, 1, 1, {}], [0, 0, 0, {}], [0.5, 1, 1, {}]])
+
+    def bill(self, base, candidate):
+        """The spend by scope, of two arms that each hold the trials of their jobs."""
+        number=lambda jobs, change: {job: {n: change(row) for n, row in enumerate(rows, 1) if row}
+                                     for job, rows in jobs.items()}
+        # The candidate is `k2`, but for a result that names a third revision itself.
+        third=lambda row: other(row, value="k3" if row["revisions"]["kurama"] == "k3" else "k2")
+        report=score.arms(number(base, lambda row: row), number(candidate, third))
+        return {row["scope"]: row for row in report["spend"]}, replay.bill(report)
+
+    def test_cost_per_verified_solve(self):
+        every=dict(usd=(1, 2, 3, 1))
+        dear=result(charged=8, retro=used(**every), **PASS)
+        cheap=result(charged=5, retro=used(seconds=300, **every), **PASS)
+        partly=result(charged=5, retro=used(), **PASS)
+        failed=result(wrong=["staging"], charged=6, retro=used(), **DEFECT)
+        blind=result(charged=9, charged_unknown=True, retro=used(), **PASS)
+        crashed=result(checks={"runner": ["crashed"]}, charged=3, retro=None)
+        absent=result(checks={"run": ["not run"]}, charged=0, retro=None, id=None, skipped="not run")
+        metrics=["units", "wall_s", "claude_in", "claude_out", "codex_in", "codex_out", "usd"]
+        unlike=["the arms did not run the same trials"]
+        odd=["a result in the spend has other or unknown settings"]
+        # Each side: results, credited ones, units and seconds for each credited one. Then the compared metrics.
+        for name, base, candidate, was, now, compared, why in (
+                ("complete in both", [dear]*3, [cheap]*3, [3, 3, 8, 600], [3, 3, 5, 300], metrics, []),
+                ("2 of 7 calls report USD", [dear]*3, [partly]*3, [3, 3, 8, 600], [3, 3, 5, 600], metrics[:-1], []),
+                ("the same in the baseline", [partly]*3, [dear]*3, [3, 3, 5, 600], [3, 3, 8, 600], metrics[:-1], []),
+                ("one report of USD is partial", [dear]*3, [cheap, cheap, partly], [3, 3, 8, 600], [3, 3, 5, 400],
+                 metrics[:-1], []),
+                ("an account that nobody could read", [dear]*2, [partly, blind], [2, 2, 8, 600], [2, 2, 2.5, 600],
+                 metrics[1:-1], []),
+                ("a failed trial costs too", [dear]*2, [partly, failed], [2, 2, 8, 600], [2, 1, 11, 1200],
+                 metrics[:-1], []),
+                ("a crash with reserved units costs too", [dear]*2, [partly, crashed], [2, 2, 8, 600], [2, 1, 8, 600],
+                 ["units"], []),
+                ("a crash with another limit", [dear]*2, [partly, dict(crashed, limit=5)], [2, 2, 8, 600],
+                 [2, 1, 8, 600], [], odd),
+                ("a crash of another checkout", [dear]*2, [partly, dict(crashed, revisions=dict(
+                    crashed["revisions"], kurama="k3"))], [2, 2, 8, 600], [2, 1, 8, 600], [], odd),
+                ("no verified solve", [dear], [failed], [1, 1, 8, 600], [1, 0, None, None], [], []),
+                ("a trial that did not run costs nothing", [dear]*2, [cheap, absent], [2, 2, 8, 600],
+                 [1, 1, 5, 300], [], unlike),
+                ("a trial is missing", [dear]*2, [cheap], [2, 2, 8, 600], [1, 1, 5, 300], [], unlike),
+                ("not a pair", [dear], [dict(cheap, limit=5)], [1, 1, 8, 600], [1, 1, 5, 300], [],
+                 ["the arms are not a pair", *odd])):
+            row=self.bill({"staging": base}, {"staging": candidate})[0]["staging"]
+            said=[[row[side]["results"], row[side]["credited"], row[side]["spent"]["units"]["each"],
+                   row[side]["spent"]["wall_s"]["each"]] for side in ("baseline", "candidate")]
+            self.assertEqual([said, row["compared"], row["why"]], [[was, now], compared, why], name)
+        # Every metric holds the failed trial.
+        row=self.bill({"staging": [dear]*2}, {"staging": [partly, failed]})[0]["staging"]
+        self.assertEqual([{metric: row[side]["spent"][metric]["each"] for metric in metrics}
+                          for side in ("baseline", "candidate")], [
+            dict(units=8, wall_s=600, claude_in=300, claude_out=30, codex_in=400, codex_out=40, usd=3.5),
+            dict(units=11, wall_s=1200, claude_in=600, claude_out=60, codex_in=800, codex_out=80, usd=2)])
+        # Deliveries and research have figures of their own.
+        staging, brought=[dear, failed], [dict(dear, job="import", checks={"import": []})]*2
+        study=result("rounding", charged=1, retro=studied())
+        lost=dict(study, checks={"brief": ["wrong"], "unchanged": []})
+        base={"staging": staging, "import": brought, "rounding": [study, study]}
+        rows=self.bill(base, dict(base, rounding=[study, lost]))[0]
+        units=lambda arm: [arm["credited"], arm["spent"]["units"]["value"], arm["spent"]["units"]["each"]]
+        self.assertEqual({name: [row["per"], row["jobs"], units(row["baseline"]), units(row["candidate"])]
+                          for name, row in rows.items()}, {
+            "import": ["verified solve", ["import"], [2, 16, 8], [2, 16, 8]],
+            "staging": ["verified solve", ["staging"], [1, 14, 14], [1, 14, 14]],
+            "rounding": ["solved result", ["rounding"], [2, 2, 1], [1, 2, 2]],
+            "all deliveries": ["verified solve", ["import", "staging"], [3, 30, 10], [3, 30, 10]],
+            "all research and checkpoint jobs": ["solved result", ["rounding"], [2, 2, 1], [1, 2, 2]]})
+
+    def test_spend_in_words(self):
+        good=result(charged=8, retro=used(), **PASS)
+        bad=result(wrong=["staging"], charged=6, retro=used(), **DEFECT)
+        crashed=result(checks={"runner": ["crashed"]}, charged=9, charged_unknown=True, retro=None)
+        study=result("rounding", charged=1, retro=studied())
+        lines=self.bill({"staging": [good, good], "rounding": [study]},
+                        {"staging": [bad, crashed], "rounding": [study]})[1]
+        gone="results without a retrospective: 1"
+        self.assertEqual(lines, [
+            "  rounding, for each solved result (1 in 1 results → 1 in 1 results)",
+            "    units reserved: 1 → 1", "    seconds: 60 → 60", "    Claude tokens in: 100 → 100",
+            "    Claude tokens out: 10 → 10", "    Codex tokens in: 0 → 0", "    Codex tokens out: 0 → 0",
+            "    USD: 0.5 → 0.5",
+            "  staging, for each verified solve (2 in 2 results → 0 in 2 results)",
+            "    units reserved: 8 | no verified solve, reserved at least 6 units "
+            "(results whose account could not be read: 1), not compared",
+            f"    seconds: 600 | in all at least 600 ({gone}), not compared",
+            f"    Claude tokens in: 300 | in all at least 300 ({gone}), not compared",
+            f"    Claude tokens out: 30 | in all at least 30 ({gone}), not compared",
+            f"    Codex tokens in: 400 | in all at least 400 ({gone}), not compared",
+            f"    Codex tokens out: 40 | in all at least 40 ({gone}), not compared",
+            f"    USD: at least 1 (4 of 14 calls reported) | in all at least 1 (2 of 7 calls reported; {gone}), "
+            "not compared"])
+        lines=self.bill({"staging": [good]}, {"import": [dict(good, job="import", checks={"import": []})]})[1]
+        self.assertEqual([lines[i] for i in (0, 1, 2, 9, 11, 18, 20)], [
+            "  import, for each verified solve (0 in 0 results → 1 in 1 results)",
+            "    not compared: the arms did not run the same trials", "    units reserved: no result | 8",
+            "  staging, for each verified solve (1 in 1 results → 0 in 0 results)",
+            "    units reserved: 8 | no result",
+            "  all deliveries, for each verified solve (1 in 1 results → 1 in 1 results)",
+            "    units reserved: 8 | 8"])
+        # The amounts are rounded once, when they are shown.
+        cell=score.add([{"value": 0.014}]*3)
+        self.assertEqual([replay.amount(cell, value) for value in (cell["value"], 1234.5, 100, 20, 0)],
+                         ["0.04", "1,235", "100", "20", "0"])
+        cell=score.add([{"value": 0.016, "measured": 1, "calls": 2}])
+        self.assertEqual([replay.amount(cell, value).split(" (")[0] for value in (0.016, 0.0199999996, 0.6/3, 1234.9)],
+                         ["at least 0.01", "at least 0.01", "at least 0.2", "at least 1,234"])
+        self.assertEqual(replay.amount(score.add([{"value": None, "calls": 2}]), None),
+                         "unknown (0 of 2 calls reported)")
+        bare=score.add([{"value": None}])
+        self.assertEqual([replay.amount(bare, None), score.complete(bare)], ["unknown", False])
+
+    def test_unreadable_account_is_marked(self):
+        def drive(name, case, graph, kurama, family, where, *rest):
+            folder=where/"state/project/runs/one"
+            folder.mkdir(parents=True)
+            (folder/"state.json").write_text(state)
+        saved=[]
+        for state in ("not JSON", json.dumps(dict(id="one", phase="research", calls=[dict(units=1), dict(units=2)]))):
+            with patch.object(replay, "drive", drive):
+                row=replay.run_job("staging", "staging", {}, None, None, None, "a", 9)
+            saved.append([row["charged"], row["charged_unknown"], replay.figures(row)["units"],
+                          score.spend(row)["units"]["value"]])
+        self.assertEqual(saved, [[9, True, None, None], [3, False, 3, 3]])
 
     def test_whole_role_is_refused(self):
         # A planner, a reviewer and their efforts at once are no single factor.
