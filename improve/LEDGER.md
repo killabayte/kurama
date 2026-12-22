@@ -286,3 +286,19 @@ Decision: no integration. One reference with a worked example and one link from 
 Proof: we worked through the fictional requests on paper. The expected decisions follow from the supplied notices and the scope of the skill.
 
 Limits: we did not run a live authoring session or the ten trials. We have no observed evidence that Skill Creator follows this brief or that the example skill improves decisions. Next check: the first real plan that delivers a skill. Record which parts of the upstream workflow the author had to switch off by hand.
+
+## Incomplete evidence, and a plain session as the control · 2026-12-22 (candidate)
+
+Base 3a07be5, outside a cycle. gpt-6.3-astra designed the check and scored the replies without the arm. Issue #46.
+
+Question: can a mistake of the pin reader change a decision, and does the whole way hold when a project is missing, stale or incompatible?
+
+Cause: yes, both mistakes can. A pin in braces was invisible, so `check` could say `complete: true` for a pair behind its pin. A step with the same two keys and no checkout made a project stale. The seven projects have neither form today.
+
+Change: the reader takes the inputs of `actions/checkout` steps only, in both forms, and names what it cannot read. It is no YAML parser. Three rules of `/add-skill` are new: `complete` does not show that the checkouts work together, a verified exclusion comes before a missing project, and a decision rests on the consumers of the interface that changes. The last one repairs a fault of the live run: the same missing Omokage was irrelevant in case 4 and required in case 5.
+
+Proof: one table test with 22 workflows. 15 of its checks fail with the old reader. Eight requests with frozen answers, each once with `/add-skill` and once in a plain session, then two repeats of cases 4 and 5 with the repaired rule. Seven of eight for each arm, and four of four repeats. A vague yes gave no handoff, and an explicit one gave a complete brief. [The record](../docs/pilots/incomplete-evidence.md) has the requests, faults, scores and limits. About 14 notional USD, no change in any inspected project.
+
+Decision: keep `/add-skill` for its report and its handoff. It shows no advantage in decisions over a plain session, took 442 s against 366 s, and its replies are longer by about 70 percent.
+
+Limits: one run for each case and arm, one model. No live assessment ended in CREATE or COMPOSE, and nobody has built a skill through the whole way. Next check: the first real request of the owner.

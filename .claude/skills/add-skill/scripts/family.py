@@ -122,7 +122,7 @@ def checkout(step):
     else:
         below = step[at+1:next((i for i in keys if i > at), len(step))]
         inputs = dict(pair(body) for column, body in below if column == below[0][0])
-    return None if "<<" in inputs else inputs
+    return None if "<<" in inputs else {key.lower(): value for key, value in inputs.items()}
 
 
 def pins(folder):

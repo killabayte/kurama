@@ -114,6 +114,7 @@ class Family(unittest.TestCase):
                 ("flow, not reachable", flow("NEW"), ["b"], [], ["NEW"]),
                 ("flow, and the catalog has the same hole", flow("NEW"), [], ["its CI tests against b"], ["NEW"]),
                 ("block and flow", block("OLD")+flow("NEW"), ["b"], [], ["NEW"]),
+                ("capital letters, which GitHub accepts", use+"    with: {Repository: o/b, Ref: NEW}\n", ["b"], [], ["NEW"]),
                 ("another key of the step", block("NEW")+"    env:\n      ref: OLD\n", ["b"], [], ["NEW"]),
                 ("no checkout", note("o/b"), [], [], []),
                 ("a checkout and notes", block("OLD")+note("o/b")+note("o/z"), ["b"], [], []),
