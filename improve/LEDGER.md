@@ -256,3 +256,19 @@ Live evidence before the clarification rule was tightened, Claude Opus 5.6 at `h
 - For a request that ended in EXTEND, the skill wrote the handoff itself. The owner had approved less than the assessment proposed. The limits are in Clarifications, and the assessment stays as it was shown. The skill also put its own explanation of `retro` inside a translated clarification. Step 6 now keeps such explanations in Background. That correction has not had a live run.
 
 Limits: one run each. The planner is a model that follows a text, and nothing enforces it. The reuse session could not read the sibling checkouts, because the test gave it no permission, and said so. No live run ended in DEFER or REJECT. Next check: the Tenjin proposal of #44 goes through this handoff.
+
+## The Tenjin pilot ends in DEFER · 2026-12-22 (candidate)
+
+Base 48e58c9, outside a cycle. gpt-6.3-astra designed the pilot and argued for the skill, Claude Opus 5.6 argued against it. Issue #44.
+
+Question: which part of "read the expiry date of a scan, show where it is, remember it and remind me" warrants a new skill? The example in `cases.json` said CREATE, because no shipped project reads a scan.
+
+Cause of the doubt: step 4 compared a request with the family only. The client that every skill runs in reads pictures by itself, so a gap in the family shows no benefit.
+
+What we did: five fictional scans, two prompts, pass rules and a decision for each outcome, committed before the first run. Twelve sessions, 98 seconds, 0.39 notional USD. Both prompts passed the clear, missing and printed-instruction cases and failed the unreadable case. The original ambiguous scan was inconclusive. Both passed the corrected example outside the frozen protocol. [The assessment](../docs/pilots/tenjin/README.md) and [the replies](../docs/pilots/tenjin/results.md) are in the repository.
+
+Decision: DEFER the verification skill. The pilot did not demonstrate an improvement and did not meet the conditions for REJECT. Step 4 of `/add-skill` now compares a proposal with the simplest way that exists today and asks for an observable benefit before CREATE. The CREATE example is now a hypothetical local reader for batches. `family.json` stays: Tenjin and Akatsuki are still planned.
+
+Found on the way: `expires` in Omokage's personal store is the lifetime of the fact. A document's date belongs in `value`, and without `confirmed: true` the fact is not recalled.
+
+Limits: one run for each scan and prompt, one model, one clean layout, and sessions that could only read. Scan 02 had a hint of the order that the protocol forbids, so a corrected scan got the last two runs. Claude first judged 04 as a pass and the whole as REJECT. Astra scored the replies again and corrected both. Whether a session with more tools saves or schedules something before a confirmation is not tested. The new sentences of step 4 had no live run. Next check: the walkthrough of #46 uses them.
