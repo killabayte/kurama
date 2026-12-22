@@ -107,6 +107,24 @@ def pair(body):
     return key.strip(" '\""), re.sub(r"^&\S+\s*", "", value.strip()).strip("'\"")
 
 
+def parts(value):
+    """The items between brackets on one line, or None when they do not close on it. An inner item stays whole."""
+    found, depth, quote = [""], 0, ""
+    for sign in value[1:-1]:
+        if quote:
+            quote = "" if sign == quote else quote
+        elif sign in "'\"" and found[-1].rstrip()[-1:] in ("", ":", ",", "{", "["):  # not the one in "don't"
+            quote = sign
+        else:
+            depth += (sign in "{[")-(sign in "}]")
+        if sign == "," and not depth and not quote:
+            found.append("")
+        else:
+            found[-1] += sign
+    closed = len(value) > 1 and value[0]+value[-1] in ("{}", "[]") and not depth and not quote
+    return [item.strip() for item in found if item.strip()] if closed else None
+
+
 def checkout(step):
     """The inputs of a checkout step in block form or in braces on one line, or None when they stand somewhere else."""
     keys = [i for i, (column, _) in enumerate(step) if column == step[0][0]]
@@ -114,9 +132,8 @@ def checkout(step):
     if at is None:
         return {}
     value = pair(step[at][1])[1]
-    if value.startswith("{") and value.endswith("}"):
-        inputs = dict(pair(key+":"+text) for key, text in
-                      re.findall(r"""([\w'"<-]+)\s*:\s*("[^"]*"|'[^']*'|[^,}]*)""", value))
+    if value.startswith("{") and parts(value) is not None:
+        inputs = dict(map(pair, parts(value)))
     elif value:
         return None
     else:
@@ -125,12 +142,22 @@ def checkout(step):
     return None if "<<" in inputs else {key.lower(): value for key, value in inputs.items()}
 
 
-HIDES = re.compile(r"""uses["']?\s*:\s*["']?(actions/checkout@|[^\w.\s"']|[\w./-]+/\.github/workflows/)""", re.I)
+def hidden(value, level):
+    """Whether an alias, or brackets in place of `jobs`, a job, its `steps` or a step, can hold a checkout.
 
-
-def hidden(value):
-    """Whether an alias, or a mapping or a list in brackets, can hold a checkout that `pins` does not see."""
-    return value.startswith("*") or value.startswith(("{", "[")) and bool(value[-1] not in "}]" or HIDES.search(value))
+    Only a `uses` of a job or of a step counts, not one in `env`, `with`, a matrix or a text."""
+    if not value.startswith(("{", "[")):
+        return value.startswith("*")
+    items = parts(value)
+    if items is None:
+        return True
+    if level == "steps":
+        return any(hidden(item, "step") for item in items)
+    own = dict(map(pair, items))
+    if level == "jobs":
+        return any(hidden(job, "job") for job in own.values())
+    return ("<<" in own or hidden(own.get("steps", ""), "steps") or "uses" in own and bool(re.match(
+        r"actions/checkout@|[^\w.]|$|(?!\./)[\w./-]+/\.github/workflows/", own["uses"], re.I)))
 
 
 def pins(folder):
@@ -152,7 +179,7 @@ def pins(folder):
             if (keys or [key])[0] != "jobs":
                 continue
             if len(keys) < 2 or len(keys) == 2 and key == "steps":  # `jobs`, a job, or its steps
-                if hidden(value):
+                if hidden(value, ("jobs", "job", "steps")[len(keys)]):
                     say(f"`{key}` in an unread form")
             elif len(keys) == 2 and key == "uses":
                 if not re.match(r"[\w.]", value):
@@ -162,7 +189,7 @@ def pins(folder):
             elif len(keys) == 3 and keys[2] == "steps" and key == "-":
                 step = lines[start+1:next((i for i in range(start+1, len(lines)) if lines[i][0] <= column), len(lines))]
                 inputs = dict(pair(text) for at, text in step if at == step[0][0])
-                if step and hidden(step[0][1]) or "<<" in inputs:
+                if step and hidden(step[0][1], "step") or "<<" in inputs:
                     say("a step in an unread form")
                 elif "uses" in inputs and not re.match(r"[\w.]", inputs["uses"]):
                     say("an unread `uses` value")
