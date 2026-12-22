@@ -48,7 +48,7 @@ Hakke never writes to the store.
 
 ## Records and recovery
 
-The primary worktree’s absolute path selects a project under the [state root](../README.md#settings). A run holds `state.json`, `task.md`, research and `call-N.json` receipts. The Shogun plan, Niten snapshots and Kagami checks stay under the primary worktree’s `.shogun/plans/`. Keep both sets of records.
+The primary worktree’s absolute path selects a project under the [state root](../README.md#settings). A run holds `state.json`, `task.md`, `commands.jsonl` with the start and the end of each command that takes the lock, research and `call-N.json` receipts. The Shogun plan, Niten snapshots and Kagami checks stay under the primary worktree’s `.shogun/plans/`. Keep both sets of records.
 
 Hakke locks targets in sorted order and saves a reservation before dispatch. One clean stage costs three units through planning, two for implementation and review, one for final review and two for Kagami. Failed attempts stay charged. The shared repair limit covers revisions, upstream returns and the research call that follows a refused citation. Clarification resets repairs and retains spending.
 

@@ -131,7 +131,7 @@ test "$(cat logs/broken.exit)" = 1 && grep -q '^FAIL: test_all ' logs/broken \
 | Clarification, repair, resume | Kurama `test_conflict`, `test_repair`, `test_interruption` | `test_conflict` ends where the run waits for a new approval, not at a delivery |
 | An invalid or negative verdict blocks acceptance | Kurama `test_rejected_final_review`, `test_loop`, `test_blocked`. Niten `test_rejected_reply_records_nothing_and_the_review_repeats`, `test_provider_errors_resume_staleness_and_role_selection` | Whether a live reviewer still sends such a reply |
 | Stale browser evidence is recognizable | Simulated: Niten `test_a_delivery_is_held_against_its_browser_runs` tells a repeated check, one marked as outdated and an old one shown as current apart. Kagami `test_only_the_accepted_final_notes_reach_turn_two` shows that the notes belong to the accepted review. With a real browser and a live executor: two deliveries in [Niten #15](https://github.com/killabayte/niten/pull/15), and both repeated the check on the final files | The live deliveries used Niten's own skill, not Kurama, whose lead has instructions of its own. No instruction asks for a repetition or for the tested version. The owner accepted this and keeps N14 in Niten's `improve/IDEAS.md` for the first real failure |
-| `retro` reports outcome and usage | Kurama `test_all`, `test_reuse_stop`, `test_repair` | |
+| `retro` reports outcome, usage and where the time went | Kurama `test_all`, `test_reuse_stop`, `test_repair`, `test_time_split` | |
 | Tengu sees all seven projects without a review | Tengu `tests/family.py` | |
 | Memory with Omokage, and the same path without it | Kurama `test_memory`, and the job `kurama-bare` | |
 

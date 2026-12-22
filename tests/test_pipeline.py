@@ -1,4 +1,7 @@
 """Use real sibling checkouts. Neither provider nor a network connection is required."""
+import contextlib
+from datetime import datetime, timezone
+import io
 import json
 import os
 from pathlib import Path
@@ -8,10 +11,18 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from hakke.cli import main
+from hakke.store import atomic, create
 
 BASE=Path(__file__).resolve().parents[1]
 FAMILY=os.environ.get("TEST_FAMILY")
 OMOKAGE=Path(FAMILY or ".")/"omokage/omokage.py"
+
+
+class Killed(BaseException):
+    """The process ended at once. The test takes the end line back that a killed command never writes."""
 
 
 @unittest.skipUnless(FAMILY, "Set TEST_FAMILY to trusted sibling checkouts")
@@ -69,6 +80,53 @@ class Pipeline(unittest.TestCase):
         self.err=p.stderr
         self.assertNotIn("Traceback", p.stderr)
         return p.stdout if "--text" in args else json.loads(p.stdout) if p.stdout else p.stderr
+
+    def timed(self, *args, task="", code=0, die=None):
+        """A command in this process, by a clock that only the test moves: a minute for each call of a model, three
+        seconds of Hakke after it and two after the first saved step of a run. `die` is (error, number of the call, is
+        its receipt written?)."""
+        error, number, written=die or (None, None, None)
+        def receipt(path, data):
+            if not path.name.startswith("call-"):
+                return atomic(path, data)
+            self.time+=60
+            last=path.name == f"call-{number}.json"
+            if not last or written:
+                atomic(path, data)
+                os.utime(path, (self.time, self.time))
+            if last:
+                raise error
+            self.time+=3
+        def created(*given):
+            folder=create(*given)
+            self.time+=2
+            return folder
+        stamp=lambda: datetime.fromtimestamp(self.time, timezone.utc).isoformat(timespec="seconds")
+        out, here, mask=io.StringIO(), os.getcwd(), os.umask(0o077)
+        os.chdir(self.app)
+        try:
+            with patch.dict(os.environ, self.env, clear=True), patch("sys.stdin", io.StringIO(task)), \
+                    patch("hakke.engine.atomic", receipt), patch("hakke.engine.now", stamp), \
+                    patch("hakke.store.now", stamp), patch("hakke.cli.now", stamp), \
+                    patch("hakke.cli.create", created), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(main(list(args)), code, said)
+        except Killed:
+            log=next((self.tmp/"data").glob("*/runs/*/commands.jsonl"))
+            log.write_text("".join(log.read_text().splitlines(True)[:-1]))
+        finally:
+            os.chdir(here)
+            os.umask(mask)
+        return json.loads(out.getvalue()) if out.getvalue() else None
+
+    def parts(self, run):
+        """The split of a run. Its parts add up, and a second read says the same."""
+        data=self.cli("retro", run)
+        time=data["time"]
+        self.assertEqual(sum(sum(v.values()) if isinstance(v, dict) else v or 0 for v in time["parts"].values()),
+                         time["wall_seconds"])
+        self.assertEqual(self.cli("retro", run), data)
+        return [*time["parts"].values(), list((time["commands"] or {}).values())], data
 
     def events(self):
         return (self.tmp/"calls").read_text().splitlines()
@@ -138,6 +196,120 @@ class Pipeline(unittest.TestCase):
         self.assertEqual([blind["accepted"], blind["skills"][0]["claude"]["input_tokens"]["value"]], [True, None])
         self.assertEqual([named(blind), named(self.cli("budget", run))], [[None]+[["claude-opus-5-6"]]*2]*2)
         self.assertEqual(blind["time"]["call_seconds"]["measured"], 9)  # ten calls, one with no known end
+
+    def test_time_split(self):
+        night=8*3600
+        self.time=1_760_000_000  # before any file time of this test
+        out=self.timed("research", "--local", task="Enable readiness")
+        run, folder=out["id"], Path(out["run_dir"])
+        self.assertEqual(self.parts(run)[0], [60, 5, {}, 0, [1, 0]])
+        self.time+=100
+        out=self.timed("resume", run)
+        self.assertEqual(self.parts(run)[0], [180, 11, {"researched": 100}, 0, [2, 0]])
+        # The night between the plan and the approval.
+        self.time+=night
+        self.timed("approve", run, out["approval_key"])
+        self.assertEqual(self.timed("implement", run)["phase"], "done")
+        paused={"researched": 100, "awaiting_approval": night}
+        self.assertEqual(self.parts(run)[0], [420, 23, paused, 0, [4, 0]])
+        self.assertIn("Split: calls 7m 00s, Hakke 23s, idle 481m 40s (researched 1m 40s, awaiting_approval 480m 00s), "
+                      "unattributed 0s. Commands: 4, 0 without an end.", self.cli("retro", run, "--text"))
+        self.time+=200
+        self.timed("verify", run)
+        said, data=self.parts(run)
+        self.assertEqual(said, [480, 26, {**paused, "done": 200}, 0, [5, 0]])
+        # The commands that only read leave no line.
+        lines=(folder/"commands.jsonl").read_text()
+        for name in ("status", "budget", "retro"):
+            self.cli(name, run)
+        self.cli("list")
+        self.assertEqual((folder/"commands.jsonl").read_text(), lines)
+        # A run of 1.5.1 has no log. Every other field is as before.
+        (folder/"commands.jsonl").rename(self.tmp/"log")
+        said, older=self.parts(run)
+        self.assertEqual(said, [480, None, None, 26+100+night+200, []])
+        self.assertIn("Split: calls 8m 00s, Hakke ?, idle ?, unattributed 485m 26s. Commands: ?.",
+                      self.cli("retro", run, "--text"))
+        for row in (data, older):
+            row["time"]={key: row["time"][key] for key in ("wall_seconds", "call_seconds")}
+        self.assertEqual(older, data)
+        # A copy has other file times, so no call has a known end. A lost receipt is the same, for one call. The verdict
+        # stays, also without the receipt of the last check.
+        (self.tmp/"log").rename(folder/"commands.jsonl")
+        for path in (folder/"call-3.json", folder/"call-7.json"):
+            moved=path.rename(self.tmp/path.name)
+            said, data=self.parts(run)
+            self.assertEqual([said, data["verdict"], data["accepted"]],
+                             [[420, 23, {**paused, "done": 200}, 63, [5, 0]], "PASS", True])
+            moved.rename(path)
+        shutil.copytree(folder, self.tmp/"copy", copy_function=shutil.copyfile)
+        shutil.rmtree(folder)
+        (self.tmp/"copy").rename(folder)
+        self.assertEqual(self.parts(run)[0], [None, 2, {**paused, "done": 200}, 8*63, [5, 0]])
+
+    def test_time_split_budget(self):
+        self.time=1_760_000_000
+        out=self.timed("run", "--local", "--max-calls", "6", task="Enable readiness")
+        night=8*3600
+        self.time+=night
+        self.timed("approve", out["id"], out["approval_key"])
+        self.timed("implement", out["id"], code=2)
+        copied=self.time+100
+        self.time+=500
+        # The log cannot be written any more, and the command still runs.
+        log=Path(out["run_dir"])/"commands.jsonl"
+        self.assertEqual(self.timed("resume", out["id"], "--extend", "2")["verdict"], "PASS")
+        paused={"awaiting_approval": night, "verify": 500}
+        self.assertEqual(self.parts(out["id"])[0], [420, 23, paused, 0, [4, 0]])
+        # The same run, had its folder been copied before it went on: the first six receipts have the time of the copy.
+        kept={path: path.stat().st_mtime for path in log.parent.glob("call-[0-5].json")}
+        for path in kept:
+            os.utime(path, (copied, copied))
+        self.assertEqual(self.parts(out["id"])[0], [60, 5, paused, 6*63, [4, 0]])
+        for path, time in kept.items():
+            os.utime(path, (time, time))
+        log.unlink()
+        log.mkdir()
+        self.time+=500
+        self.timed("verify", out["id"], code=2)  # the budget again
+        self.timed("resume", out["id"], "--extend", "2")
+        said, data=self.parts(out["id"])
+        self.assertEqual([said, data["verdict"]], [[480, None, None, 26+night+1000, []], "PASS"])
+
+    def test_time_split_interrupted(self):
+        night=8*3600
+        self.time=1_760_000_000
+        out=self.timed("run", "--local", task="Enable readiness")
+        run, base=out["id"], self.tmp/"data"
+        self.timed("approve", run, out["approval_key"])
+        # From the same approved run each time: the call that ends the command, and what the next command finds.
+        saved, app=self.tmp/"saved", self.tmp/"saved-app"
+        shutil.copytree(base, saved, copy_function=shutil.copy2)
+        shutil.copytree(self.app, app, copy_function=shutil.copy2, symlinks=True)
+        begin=self.time
+        for name, die, code, resume, expected, seconds in (
+                # The work ran for a minute that nobody recorded. It runs again.
+                ("killed before the receipt", (Killed(), 3, False), 0, ["--retry"],
+                 [420, 23, None, 60+night, [4, 1]], [60, 60, 60, None, 60, 60, 60, 60]),
+                ("killed after the receipt", (Killed(), 3, True), 0, [],
+                 [420, 20, None, night, [4, 1]], [60]*7),
+                # Niten kept its review, and Hakke lost it. The recovery takes the minute of this clock for a receipt.
+                ("a recovered review", (Killed(), 5, False), 0, ["--retry"],
+                 [420, 23, None, 60+night, [4, 1]], [60]*5+[None, 60]),
+                ("a recovered review after Ctrl-C", (KeyboardInterrupt(), 5, False), 130, ["--retry"],
+                 [480, 23, {"code_review": 2*night}, 0, [5, 0]], [60]*5+[120, 60])):
+            for kept, place in ((saved, base), (app, self.app)):
+                shutil.rmtree(place)
+                shutil.copytree(kept, place, copy_function=shutil.copy2, symlinks=True)
+            self.time=begin
+            self.timed("implement", run, code=code, die=die)
+            self.time+=night
+            if code:  # a command that adds a step between the lost call and its recovery
+                self.timed("resume", run, "--extend", "1", code=2)
+                self.time+=night
+            self.assertEqual(self.timed("resume", run, *resume)["phase"], "done", name)
+            said, data=self.parts(run)
+            self.assertEqual([said, [row["seconds"] for row in data["attempts"]]], [expected, seconds], name)
 
     def test_reuse_stop(self):
         self.env["REUSE"]="1"
@@ -388,8 +560,13 @@ class Pipeline(unittest.TestCase):
 
     def test_gate_and_drift(self):
         run, pin=self.plan()
+        folder=Path(self.cli("status", run)["run_dir"])
+        before=[(folder/name).read_bytes() for name in ("state.json", "commands.jsonl")]
         self.cli("approve", run, "wrong", code=2)
         self.cli("implement", run, code=2)
+        # A refused command leaves two log lines and no saved step, so a memory check made before it still counts.
+        after=[(folder/name).read_bytes() for name in ("state.json", "commands.jsonl")]
+        self.assertEqual([after[0], after[1].count(b"\n")-before[1].count(b"\n")], [before[0], 4])
         self.cli("resume", run)
         self.assertNotIn("work", self.events())
         self.cli("approve", run, pin)

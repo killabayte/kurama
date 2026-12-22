@@ -176,6 +176,23 @@ def save(path, state, event):
     atomic(path/"state.json", state)
 
 
+@contextlib.contextmanager
+def logged(path, state, name, began):
+    """Two lines in RUN_DIR/commands.jsonl: when a command that can change this run started, and when it ended. They are
+    no saved step, so the approval key and the nonce stay as they are. A killed process leaves no second line. A line
+    that cannot be written stops nothing."""
+    key = uuid.uuid4().hex[:12]
+    def line(event, time):
+        with contextlib.suppress(OSError):
+            with (path/"commands.jsonl").open("a", encoding="utf-8") as f:
+                f.write(encode(dict(id=key, command=name, event=event, time=time, phase=state["phase"]))+"\n")
+    line("start", began)
+    try:
+        yield
+    finally:
+        line("end", now())
+
+
 def stages(plan):
     """Read Shogun's stage headings, ignoring examples in fenced code."""
     items, fence = [], None

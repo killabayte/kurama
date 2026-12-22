@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 import hashlib
 import json
 import os
@@ -12,7 +12,8 @@ from unittest.mock import patch
 from hakke.cli import main
 from hakke.clients import SCREENED, Refused
 from hakke.engine import Engine, binding, nonce, report, spent
-from hakke.store import ROOT, Stop, create, load, locked, now, packets, read, stages, validate
+from hakke.retro import commands, retro, split
+from hakke.store import ROOT, Stop, create, load, locked, logged, now, packets, read, stages, validate
 
 
 class Protocol(unittest.TestCase):
@@ -327,6 +328,110 @@ class Protocol(unittest.TestCase):
                          [16, {4}, {"unavailable"}])
         self.assertNotIn("settle", (self.base/"graph.jsonl").read_text())
         graph.close()  # no probe run was made: nothing to remove
+
+    def test_command_log(self):
+        state=self.engine().s
+        before=(self.folder/"state.json").read_bytes()
+        mark=nonce(state)
+        for name, error in (("resume", None), ("resume", Stop("budget")), ("implement", KeyboardInterrupt())):
+            try:
+                with logged(self.folder, state, name, now()):
+                    state["phase"]="plan"
+                    if error:
+                        raise error
+            except (Stop, KeyboardInterrupt) as raised:
+                self.assertIs(raised, error)
+        lines=[json.loads(line) for line in (self.folder/"commands.jsonl").read_text().splitlines()]
+        self.assertEqual([[line["command"], line["event"], line["phase"]] for line in lines],
+                         [["resume", "start", "research"], ["resume", "end", "plan"], ["resume", "start", "plan"],
+                          ["resume", "end", "plan"], ["implement", "start", "plan"], ["implement", "end", "plan"]])
+        self.assertEqual([len({line["id"] for line in lines}), {len(line) for line in lines}], [3, {5}])
+        with logged(self.folder, state, "run", "2026-01-01T00:00:00+00:00"):  # a start before the run had a folder
+            pass
+        last=(self.folder/"commands.jsonl").read_text().splitlines()[-2:]
+        self.assertEqual([json.loads(line)["time"] == "2026-01-01T00:00:00+00:00" for line in last], [True, False])
+        # It is no saved step.
+        self.assertEqual([(self.folder/"state.json").read_bytes(), nonce(state)], [before, mark])
+        # A line that cannot be written stops nothing, and an unreadable log is no log. So is an empty one.
+        (self.folder/"commands.jsonl").write_text("")
+        self.assertIsNone(commands(self.folder))
+        (self.folder/"commands.jsonl").unlink()
+        (self.folder/"commands.jsonl").mkdir()
+        with logged(self.folder, state, "resume", now()):
+            state["phase"]="written"
+        self.assertEqual([state["phase"], commands(self.folder)], ["written", None])
+
+    def test_time_split(self):
+        """The parts by hand: saved steps, calls and commands on a line of seconds."""
+        at=lambda second: datetime.fromtimestamp(1_700_000_000+second, timezone.utc).isoformat(timespec="seconds")
+        def told(steps, calls, *lines):
+            """`calls` are (reservation, receipt). `lines` are (command, second, phase at the end), None for a start."""
+            events=sorted([[at(time), "x", "step"] for time in steps]+[[at(a), "x", "reserved x"] for a, _ in calls])
+            rows=[dict(started=at(a), ended=b and at(b), seconds=b and b-a) for a, b in calls]
+            (self.folder/"commands.jsonl").write_text("".join(line if isinstance(line, str) else json.dumps(
+                dict(id=line[0], command="x", event="end" if line[2] else "start", time=at(line[1]), phase=line[2]))
+                +"\n" for line in lines))
+            parts=split(events, rows, commands(self.folder))
+            self.assertEqual(sum(sum(v.values()) if isinstance(v, dict) else v or 0 for v in parts.values()),
+                             max(steps)-min(steps))
+            return [*parts.values(), [row["seconds"] for row in rows]]
+        a, b, c=(lambda second, phase=None, name=name: (name, second, phase) for name in "abc")
+        for name, said, expected in (
+                ("no log", told([0, 100], [(10, 40)]), [30, None, None, 70, [30]]),
+                ("no log and nothing but a call", told([0, 30], [(0, 30)]), [30, None, None, 0, [30]]),
+                ("no log and no end of the call", told([0, 100], [(10, None)]), [None, None, None, 100, [None]]),
+                ("no log and two calls at once", told([0, 100], [(10, 60), (20, None)]),
+                 [10, None, None, 90, [50, None]]),
+                ("one command", told([0, 100], [(10, 40)], a(0), a(105, "plan")), [30, 70, {}, 0, [30]]),
+                ("a command that made no call", told([0, 100], [], a(0), a(105, "plan")), [0, 100, {}, 0, []]),
+                ("two commands", told([0, 50, 200], [(10, 40)], a(0), a(60, "plan"), b(150), b(200, "done")),
+                 [30, 80, {"plan": 90}, 0, [30]]),
+                ("a refused command in the gap", told([0, 50, 200], [(10, 40)], a(0), a(60, "plan"), b(100),
+                                                      b(101, "plan"), c(150), c(200, "done")),
+                 [30, 81, {"plan": 89}, 0, [30]]),
+                ("a receipt whose time is lost", told([0, 60, 100], [(10, None)], a(0), a(100, "plan")),
+                 [None, 50, None, 50, [None]]),
+                ("a killed command", told([0, 50, 200], [(10, 40)], a(0), b(150), b(200, "done")),
+                 [30, 70, None, 100, [30]]),
+                ("killed after the receipt", told([0, 160, 200], [(10, 40)], a(0), b(150), b(200, "done")),
+                 [30, 60, None, 110, [30]]),
+                ("killed before the receipt", told([0, 155, 200], [(10, None)], a(0), b(150), b(200, "done")),
+                 [None, 60, None, 140, [None]]),
+                ("a recovered call after a kill", told([0, 160, 200], [(10, 152)], a(0), b(150), b(200, "done")),
+                 [2, 58, None, 140, [None]]),
+                ("a recovered call after an interruption", told([0, 160, 200], [(10, 152)], a(0), a(30, "review"),
+                                                                b(150), b(200, "done")),
+                 [22, 58, {"review": 120}, 0, [22]]),
+                ("a command between a lost call and its recovery", told(
+                    [0, 202, 210], [(10, 202)], a(0), a(30, "review"), c(90), c(150, "review"), b(200), b(210, "done")),
+                 [22, 78, {"review": 110}, 0, [22]]),
+                ("a killed command and a lost start", told([0, 160, 200], [(10, 40)], a(0), b(200, "done")),
+                 [None, None, None, 200, [30]]),
+                ("a killed command and a broken line", told([0, 160, 200], [(10, 40)], a(0), "{broken\n", b(180),
+                                                            b(200, "done")), [None, 20, None, 180, [30]]),
+                ("an older start, a command and an older recovery", told(
+                    [0, 180, 200], [(10, 170)], a(100), a(120, "review")), [None, 20, None, 180, [None]]),
+                # Version 1.5.1 leaves steps and no lines.
+                ("an older start", told([0, 50, 200], [(10, 40)], b(150), b(200, "done")), [30, 50, None, 120, [30]]),
+                ("an older start and a recovered call", told([0, 50, 200], [(10, 152)], b(150), b(200, "done")),
+                 [2, 48, None, 150, [None]]),
+                ("an older start and a recovery in one second", told([0, 50, 200], [(10, 150)], b(150), b(200, "done")),
+                 [None, 50, None, 150, [None]]),
+                ("a recovery that lost its start", told([0, 200], [(10, 200)], a(0), a(30, "review"), b(200, "done")),
+                 [20, 10, None, 170, [None]]),
+                ("an older command in the gap", told([0, 100, 110, 200], [(102, 107)], a(0), a(60, "plan"), b(150),
+                                                     b(200, "done")), [5, 110, None, 85, [5]]),
+                ("an older end", told([0, 50, 200], [(70, 90)], a(0), a(60, "plan")), [20, 60, None, 120, [20]]),
+                # A doubt is no idle time.
+                ("a broken line in the gap", told([0, 50, 200], [], a(0), a(60, "plan"), "{broken\n", b(150),
+                                                  b(200, "done")), [0, 110, None, 90, []]),
+                ("an end without a start", told([0, 50, 200], [], a(0), a(60, "plan"), c(100, "plan"), b(150),
+                                                b(200, "done")), [0, 110, {"plan": 50}, 40, []]),
+                ("two commands at once", told([0, 200], [], a(0), a(120, "plan"), b(100), b(200, "done")),
+                 [0, 180, None, 20, []]),
+                ("an end before its start", told([0, 50, 200], [], a(0), a(-5, "plan"), b(150), b(200, "done")),
+                 [0, 100, None, 100, []])):
+            self.assertEqual(said, expected, name)
 
     def test_previous_state_and_settings(self):
         from hakke.store import home

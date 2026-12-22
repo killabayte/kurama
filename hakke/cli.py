@@ -10,7 +10,8 @@ import sys
 from .clients import graph_tool, plugin, screen, tools
 from .engine import BUILD, Engine, budget, report
 from .retro import render, retro
-from .store import ROOT, Stop, create, load, locked, packets, project, read, repo, save, validate
+from .store import (ROOT, Stop, create, load, locked, logged, now, packets, project, read, repo, save,
+                    validate)
 
 NEW = ("run", "research", "plan")
 
@@ -75,7 +76,7 @@ def doctor(family, models, local):
 
 
 def execute(args):
-    action = args.action
+    action, began = args.action, now()
     family = args.family.expanduser().resolve()
     local = getattr(args, "local", False) or os.getenv("SHINOBI_OFFLINE") == "1"
     if action == "doctor":
@@ -112,45 +113,52 @@ def execute(args):
         return render(retro(state, folder)) if args.text else retro(state, folder)
     with locked(state["repos"]):
         folder, state = load(root, args.id)
-        engine = Engine(folder, state)
-        engine.c.values += [fact["value"] for row in memory for fact in row["payload"]["facts"]]
-        if action == "rate":
-            return engine.rate(sys.stdin.read())
-        if action == "stop":
-            engine.stop()
-            return report(state, folder, engine.c)
-        if action == "approve":
-            engine.approve(args.key)
-            return report(state, folder, engine.c)
-        if action == "implement" and state["phase"] not in BUILD:
-            raise Stop("Implementation requires a currently approved plan")
-        if action == "verify":
-            if state["phase"] not in ("verify", "done"):
-                raise Stop("Verification requires a completed Niten execution")
-            # An unfinished run still needs its memory checks. A recorded result does not.
-            engine.fresh()
-            if state["phase"] == "done":
-                engine.check()
-                engine.step("verify", "new acceptance check", result=None, verdict=None)
-            # An explicit verification alone must not trigger edits.
-            engine.check()
-            engine.verify()
-            return report(state, folder, engine.c)
-        if action == "clarify":
-            text = sys.stdin.read()
-            screen(state["family"], [text])
-            engine.clarify(text)
-        if action in ("implement", "resume"):
-            # Before any retry or budget change. A refused command changes nothing.
-            engine.fresh()
-        if action == "resume":
-            if args.retry:
-                engine.retry()
-            if args.extend:
-                state["max_calls"] += args.extend
-                save(folder, state, "user extended budget")
-        engine.drive(until_research=action == "research")
+        # A new run has its first saved step already. Another command starts when it holds the lock.
+        with logged(folder, state, action, began if action in NEW else now()):
+            return advance(args, folder, state, memory)
+
+
+def advance(args, folder, state, memory):
+    """One command that can change the run. The caller holds the lock."""
+    action, engine = args.action, Engine(folder, state)
+    engine.c.values += [fact["value"] for row in memory for fact in row["payload"]["facts"]]
+    if action == "rate":
+        return engine.rate(sys.stdin.read())
+    if action == "stop":
+        engine.stop()
         return report(state, folder, engine.c)
+    if action == "approve":
+        engine.approve(args.key)
+        return report(state, folder, engine.c)
+    if action == "implement" and state["phase"] not in BUILD:
+        raise Stop("Implementation requires a currently approved plan")
+    if action == "verify":
+        if state["phase"] not in ("verify", "done"):
+            raise Stop("Verification requires a completed Niten execution")
+        # An unfinished run still needs its memory checks. A recorded result does not.
+        engine.fresh()
+        if state["phase"] == "done":
+            engine.check()
+            engine.step("verify", "new acceptance check", result=None, verdict=None)
+        # An explicit verification alone must not trigger edits.
+        engine.check()
+        engine.verify()
+        return report(state, folder, engine.c)
+    if action == "clarify":
+        text = sys.stdin.read()
+        screen(state["family"], [text])
+        engine.clarify(text)
+    if action in ("implement", "resume"):
+        # Before any retry or budget change. A refused command changes nothing.
+        engine.fresh()
+    if action == "resume":
+        if args.retry:
+            engine.retry()
+        if args.extend:
+            state["max_calls"] += args.extend
+            save(folder, state, "user extended budget")
+    engine.drive(until_research=action == "research")
+    return report(state, folder, engine.c)
 
 
 def main(argv=None):
