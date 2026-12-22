@@ -84,7 +84,8 @@ def attempts(s, folder, rows):
             parts = [use.get(k) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")]
             row.update(client="claude", input_tokens=sum(parts) if all(map(number, parts)) else None,
                        cached_input_tokens=use.get("cache_read_input_tokens"),
-                       output_tokens=use.get("output_tokens"), usd=call.get("reported_usd"))
+                       output_tokens=use.get("output_tokens"), usd=call.get("reported_usd"),
+                       reported_models=call.get("reported_models"))
             if call["role"] == "shinobi":
                 # Null: the call had no graph tool, or its receipt does not say. Else what the tool recorded.
                 row["graph"] = questions.get(i, {"questions": 0, "answered": 0}) if call.get("graph") else None

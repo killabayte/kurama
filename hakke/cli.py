@@ -24,7 +24,7 @@ def positive(text):
 
 def parser():
     p = argparse.ArgumentParser(prog="kurama", description=__doc__)
-    p.add_argument("--version", action="version", version="Kurama 1.5.1")
+    p.add_argument("--version", action="version", version="Kurama 1.6.0")
     p.add_argument("--family", type=Path, default=os.getenv("KURAMA_FAMILY", ROOT.parent),
                    help="trusted parent of the sibling checkouts, used for new runs")
     p.add_argument("--models", type=Path, default=ROOT/"models.json")

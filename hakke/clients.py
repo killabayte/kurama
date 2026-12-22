@@ -230,7 +230,9 @@ class Clients:
         data = response.get("structured_output")
         if not isinstance(data, dict) or not isinstance(data.get("blocked"), str):
             raise Stop("Missing structured Claude response")
+        used = response.get("modelUsage")  # keyed by the IDs of the models that ran, whatever name was requested
         return {"data": data, "usage": response.get("usage") or {}, "usd": response.get("total_cost_usd"),
+                "models": sorted(used) if isinstance(used, dict) and used else None,
                 **({"graph": bool(server)} if key == "shinobi" else {})}
 
     def research(self):

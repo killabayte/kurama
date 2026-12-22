@@ -152,10 +152,13 @@ def budget(s, folder):
     for i, call in enumerate(s["calls"]):
         row = dict(call)
         receipt = folder/f"call-{i}.json"
+        if call["role"] in {"shinobi", "niten.work"}:
+            row["reported_models"] = None
         if receipt.is_file() and call["role"] in {"shinobi", "niten.work"}:
             response = read(receipt)
             row["claude_usage"] = response.get("usage")
             row["reported_usd"] = response.get("usd")
+            row["reported_models"] = response.get("models")
             if "graph" in response:
                 row["graph"] = response["graph"]
         attempts.append(row)

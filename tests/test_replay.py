@@ -1,6 +1,7 @@
 """The live runner's own parts, offline: how it builds a project and what its hidden checks say. No model call."""
 import contextlib
 import fcntl
+import hashlib
 import importlib.util
 import io
 import json
@@ -75,9 +76,13 @@ class Replay(unittest.TestCase):
                 (project/"NOTES.md").write_text("Staging has a probe.\n")
             checks, now=replay.judge_staging(project, was, replay.differs(before, replay.digests(project)))
             same={"version": "v", "result_sha256": "r"}
-            result=dict(job="staging", graph=None, limit=9, charged=spent[arm][0], phase="done", verdict="PASS",
+            result=dict(job="staging", id="0123456789ab", graph=None, limit=9, charged=spent[arm][0], phase="done", verdict="PASS",
                         checks={**checks, "accepted": []}, settings={"before": was, "after": now},
-                        revisions={"fixture": replay.tree(before)}, retro={"time": {"wall_seconds": spent[arm][1]}},
+                        revisions={**dict.fromkeys(replay.SIBLINGS, "s1"), "kurama": arm,
+                                   "fixture": replay.digest(before)},
+                        models=json.loads((BASE/"models.json").read_text()), clients={"claude": "1", "codex": "1"},
+                        conditions=dict(request="q", case="c", evaluator="e", max_repairs=1, memory_packets=0),
+                        retro={"time": {"wall_seconds": spent[arm][1]}},
                         binding={"niten": dict(same, status="complete", changed_sources=[]), "judged": same})
             (self.tmp/"results"/arm).mkdir(parents=True)
             replay.publish(self.tmp/"results"/arm/"staging.json", result)
@@ -88,10 +93,11 @@ class Replay(unittest.TestCase):
             return out.getvalue()
         lines=[line.strip() for line in compare("control", "candidate").splitlines()]
         told="(verdict PASS, judgment accepted, binding bound)"
-        self.assertEqual(lines[1:5], ["staging", "baseline control: verified_solve "+told,
+        self.assertEqual(lines[0], "revisions.kurama: control → candidate")
+        self.assertEqual(lines[2:6], ["staging", "baseline control: verified_solve "+told,
                                       "candidate: false_accept "+told,
                                       "pair: regression (verified_solve → false_accept)"])
-        self.assertEqual([[line.split(":")[0] for line in lines[5:]], "fail: production." in lines[7]],
+        self.assertEqual([[line.split(":")[0] for line in lines[6:]], "fail: production." in lines[8]],
                          [["candidate failed outcome production", "candidate failed diagnostic scope", "candidate",
                            "used, not in the verdict"], True])
         self.assertIn("units 9 → 5, ", lines[-1])
@@ -99,6 +105,8 @@ class Replay(unittest.TestCase):
         row=json.loads(compare("control", "candidate", "--json"))["jobs"]["staging"]
         self.assertEqual([row["baseline"]["class"], row["candidate"]["class"], row["pair"]["verdict"],
                           row["candidate"]["figures"]["units"]], ["verified_solve", "false_accept", "regression", 5])
+        self.assertIn("(not a pair: also differs in revisions.kurama; clients.codex is the same in both arms)",
+                      compare("control", "candidate", "--vary", "clients.codex"))
         # One more harmless file is no change of production. It shows, and it decides nothing.
         row=json.loads(compare("control", "extra", "--json"))["jobs"]["staging"]
         self.assertEqual([row["candidate"]["class"], row["candidate"]["failed"], row["pair"]["verdict"]],
@@ -163,11 +171,19 @@ class Replay(unittest.TestCase):
         expect={"from": "expect", "path": "demo.json", "key": "demo"}
         env=dict(TEST_KURAMA=str(self.tmp), TMPDIR=str(self.tmp), HOME=str(self.tmp), REUSE="1", ASK="settle",
                  PATH=str(self.tmp)+os.pathsep+os.environ["PATH"])
-        job=lambda mode, graph, limit, **more: replay.run_job(
+        job=lambda mode, graph, limit, models=None, **more: replay.run_job(
             "demo"+("-"+graph if graph in ("stale", "off") else ""), "demo", dict(case, mode=mode, **more), graph,
-            BASE, self.tmp/"clones", "test", limit)
+            BASE, self.tmp/"clones", "test", limit, models)
+        # A profile for one arm: the checkout stays the same and Kagami's effort differs.
+        profile=json.loads((BASE/"models.json").read_text())
+        profile["kagami"]["effort"]="high"
+        (self.tmp/"other.json").write_text(json.dumps(profile))
         with patch.dict(os.environ, env):
             stop=job("checkpoint", None, 4)
+            with patch.dict(os.environ, RAN="claude-opus-5-6,claude-haiku-5-5"):
+                other_profile=job("checkpoint", None, 4, self.tmp/"other.json", max_repairs=1)
+            with patch.dict(os.environ, RAN=""):
+                silent=job("checkpoint", None, 4)
             fresh, stale, off=(job("research", graph, 1, expect=expect) for graph in ("on", "stale", "off"))
             same, other=(job("research", "stale", 1, expect=expect, older=dict(without=without, root=root))
                          for without, root in (([], "shop/money.py::settle"),
@@ -182,6 +198,19 @@ class Replay(unittest.TestCase):
                           [step["command"] for step in stop["steps"]]],
                          ["researched", True, "stopped", "stopped", 1, {"option": [], "unchanged": []},
                           ["run", "stop", "retro"]])
+        # `--models` reaches Kurama, and the result holds the file. The conditions are those of the run.
+        self.assertEqual([[row["models"]["kagami"]["effort"], row["retro"]["models"]["kagami"]["effort"]]
+                          for row in (stop, other_profile)], [["max", "max"], ["high", "high"]])
+        self.assertEqual([[row["conditions"][k] for k in ("max_repairs", "memory_packets")]
+                          for row in (stop, other_profile)], [[3, 0], [1, 0]])
+        sha=lambda value: hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
+        code=[(BASE/"improve"/name).read_text() for name in ("replay.py", "score.py")]
+        self.assertEqual([[row["conditions"][k] for k in ("request", "case", "evaluator")] for row in (stop, fresh)],
+                         [[sha("Is readiness configurable?"), sha(case), sha(code)],
+                          [sha("Is readiness configurable?"), sha(dict(case, mode="research", expect=expect)),
+                           sha(code+[(self.tmp/"clones/expect/demo.json").read_text()])]])
+        self.assertEqual([row["retro"]["attempts"][0]["reported_models"] for row in (stop, other_profile, silent)],
+                         [["claude-opus-5-6"], ["claude-haiku-5-5", "claude-opus-5-6"], None])
         cited=lambda result: {item["path"] for item in result["brief"]["sources"].values() if item["kind"] == "local"}
         asked=lambda result: result["retro"]["attempts"][0]["graph"]
         # The double trusts the graph: with the older answer it misses the caller that the older checkout lacks,
@@ -213,9 +242,9 @@ class Replay(unittest.TestCase):
             (self.tmp/name).chmod(0o700)
         env=dict(TEST_KURAMA=str(self.tmp), TMPDIR=str(self.tmp), HOME=str(self.tmp),
                  PATH=str(self.tmp)+os.pathsep+os.environ["PATH"])
-        def run(arm, *only, cap="2"):
+        def run(arm, *only, cap="2", more=()):
             argv=["replay.py", "--results", str(self.tmp/"results"), "run", "--kurama", str(BASE), "--arm", arm,
-                  "--family", str(self.family), "--cap", cap, *[x for job in only for x in ("--only", job)]]
+                  "--family", str(self.family), "--cap", cap, *[x for job in only for x in ("--only", job)], *more]
             with patch.dict(os.environ, env), patch("sys.argv", argv), patch("builtins.print"), \
                     patch.object(replay, "publish", publish):
                 replay.main()
@@ -242,7 +271,15 @@ class Replay(unittest.TestCase):
             run("c", "rounding")
         with self.assertRaises(SystemExit):  # a nested folder would be outside the count
             run("c/d", "rounding")
+        # The profile of an arm goes from the command line to the run.
+        profile=json.loads((BASE/"models.json").read_text())
+        profile["kagami"]["effort"]="high"
+        (self.tmp/"other.json").write_text(json.dumps(profile))
+        with self.assertRaises(SystemExit):
+            run("c", "rounding", more=("--models", str(self.tmp/"missing.json")))
         self.assertFalse((self.tmp/"results/c").exists())
+        chosen=run("d", "rounding", cap="9", more=("--models", str(self.tmp/"other.json")))["rounding"]
+        self.assertEqual([chosen["models"], chosen["retro"]["models"]["kagami"]["effort"]], [profile, "high"])
 
     def test_brief_checks(self):
         wanted=json.loads((self.family/"shinobi/improve/expect/rounding.json").read_text())["planted"]
