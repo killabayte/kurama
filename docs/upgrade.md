@@ -1,8 +1,8 @@
 # Upgrade and roll back
 
-**Draft for Kurama 1.5.1. The tags in this guide do not exist yet.** [Issue #21](https://github.com/killabayte/kurama/issues/21) holds the full commit of each project, the evidence and the state of the release. Use this guide only with a set that the issue calls released.
+[Issue #21](https://github.com/killabayte/kurama/issues/21) holds the full commit of each project, the evidence and the state of the release. **Use this guide only after the issue calls the set released.** Before that, the tags below may not exist.
 
-| Order | Project | Published | Proposed | Why this number |
+| Order | Project | From | To | Why this number |
 | --- | --- | --- | --- | --- |
 | 1 | Shogun | v1.0.0 | v1.1.0 | A requirements interview. An open question holds a plan before its review |
 | 2 | Shinobi | v1.0.0 | v1.1.0 | `coverage` in a brief, the `graph` command and the code path view |
@@ -12,7 +12,7 @@
 | 6 | Tengu | v1.0.0 | v1.0.1 | Fixes in how the reviewer is started and in one error text |
 | | Omokage | v1.0.0 | stays | Its `main` is the published tag |
 
-The projects had no written rule for numbers. The proposed one: a minor number for a new command, a new field that another project reads or a changed gate, and a patch number for a fix. Kurama 1.5.0 was a state of `main` and has no tag.
+The rule for numbers: a minor number for a new command, a new field that another project reads or a changed gate, and a patch number for a fix. Kurama 1.5.0 was a state of `main` and has no tag.
 
 You need Python 3.9 or later, Git, Claude Code and Codex 0.145 or later.
 
@@ -82,7 +82,7 @@ In each worktree with an unfinished run, `status ID` must show the `phase`, `pla
 | `ready` | `implement ID` |
 | A call without a saved step | `resume ID`. It uses a saved reply. If it says `Interrupted call`, inspect the worktree for partial changes, then `resume ID --retry` |
 | A used-up call budget | `resume ID --extend N` |
-| `needs_input` | Read the reason. `resume ID --retry` repeats the step. `clarify ID` reads a new message on stdin, ends the approval and starts research again |
+| `needs_input` | Read the reason. When `next` offers it, `resume ID --retry` repeats the step. Otherwise, for example after a requirement conflict, `clarify ID` reads a new message on stdin, ends the approval and starts research again |
 | `done` | Nothing. `verify ID` checks it again |
 
 - **Memory.** A run with memory asks for a fresh Omokage check before it goes on. An old or used check never counts.
