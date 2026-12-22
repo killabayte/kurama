@@ -1,3 +1,9 @@
+# Kurama 1.6.0 · not released yet
+
+- `retro ID` and `budget ID` name the models that ran in the two Claude calls that Kurama starts itself, the researcher and the Niten lead: `reported_models`, from the client's own reply. It is null for a call whose reply or receipt names none, as in a run of 1.5.1. The requested profile stays under `models`. See [the fields](integration.md#caller-contract).
+- Runs and approval keys of 1.5.1 work unchanged. Fields are only added.
+- For maintainers: `improve/replay.py run --models FILE` runs the cases with another profile, and `compare --vary LEAF` accepts two results as a pair only when they differ in that one setting.
+
 # Kurama 1.5.1 · 2026-12-21
 
 - When Shinobi refuses a cited file because it holds a possible credential or has a private name, Kurama researches once more by itself and gives the researcher the reason. Before, the run paused at `needs_input` with a reason that only `resume ID --retry` could act on. The standalone Shinobi skill corrects such a citation in its own session. The automatic call happens once until a brief is ready. It costs one call unit and one of the `--max-repairs`, and `--max-repairs 0` switches it off. A second refusal and every other rejection pause as before.

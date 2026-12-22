@@ -126,7 +126,9 @@ if "--json-schema" in args:
         data=dict(changes="Enabled readiness", checks="Read values", observations="Success",
                   blocked="Conflict with only-niten" if os.getenv("ECHO") else "")
     usage={"input_tokens": 11, "cache_creation_input_tokens": 2, "cache_read_input_tokens": 5, "output_tokens": 3}
-    print(json.dumps(dict(subtype="success", structured_output=data, usage=usage, total_cost_usd=0.1)))
+    ran=os.getenv("RAN", arg("--model"))  # the client names each model that ran, or none
+    print(json.dumps(dict(subtype="success", structured_output=data, usage=usage, total_cost_usd=0.1,
+                          **({"modelUsage": {name: usage for name in ran.split(",")}} if ran else {}))))
 else:
     assert arg("--model") == "gpt-6.3-astra"
     assert not seen, "memory reached a reviewer or Kagami"

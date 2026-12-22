@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Run the cases in improve/cases with one Kurama checkout, live, and compare two such runs.
 
-    python3 improve/replay.py run --kurama CHECKOUT --arm NAME [--family DIR] [--only JOB ...] [--cap UNITS]
-    python3 improve/replay.py compare BASELINE CANDIDATE [--json]
+    python3 improve/replay.py run --kurama CHECKOUT --arm NAME [--models FILE] [--family DIR] [--only JOB ...]
+                                  [--cap UNITS]
+    python3 improve/replay.py compare BASELINE CANDIDATE [--vary LEAF] [--json]
 
 A job builds a small project in a temporary folder from a sibling's fixture, without that fixture's brief, context
 and expected answers, and drives `kurama.py` of CHECKOUT as an operator would: `research`, or `run` to the first
@@ -35,6 +36,11 @@ runner failed or an expected check is missing. `binding unknown` marks a result 
 judged: its judgment does not count, except in a result that was saved before the runner recorded this. A
 `false_accept` or a `false_reject` is a disagreement, and either side can be wrong: read the saved evidence before you
 act on it. Cost and time stand on their own line and never change a verdict.
+
+Two results are a pair when they differ in one declared setting and in nothing else that was recorded: `--vary
+revisions.kurama` (the default), `models.shogun.model`, `models.kagami.effort`, `clients.codex` and so on. Give both
+arms the same `--models FILE` when their checkouts ask for different models. `requested, not reported` names the roles
+whose client did not say which model ran.
 """
 import argparse
 import contextlib
@@ -113,9 +119,9 @@ def digests(folder):
             and path.relative_to(folder).as_posix() != ".claude/settings.local.json"}
 
 
-def tree(files):
-    """One digest for the files of `digests`."""
-    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()[:16]
+def digest(value):
+    """One digest for a JSON value: the files of `digests`, a text, a case."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def differs(before, after):
@@ -319,7 +325,7 @@ def saved(where):
     return (found[-1].parent, json.loads(found[-1].read_text(encoding="utf-8"))) if found else None
 
 
-def drive(name, case, graph, kurama, family, where, limit, result):
+def drive(name, case, graph, kurama, family, where, limit, result, models=None):
     project = where/"project"
     build(case, family, project)
     before = digests(project)
@@ -332,14 +338,15 @@ def drive(name, case, graph, kurama, family, where, limit, result):
     head = lambda folder: git(folder, "rev-parse", "HEAD").strip()+(
         "+changes" if git(folder, "status", "--porcelain").strip() else "")
     result.update(revisions={"kurama": head(kurama), **{sibling: head(family/sibling) for sibling in SIBLINGS},
-                             "fixture": tree(before)},
-                  models=json.loads((kurama/"models.json").read_text()),
+                             "fixture": digest(before)},
+                  models=json.loads((models or kurama/"models.json").read_text()),
                   clients={tool: subprocess.run([tool, "--version"], capture_output=True, text=True,
                                                 stdin=subprocess.DEVNULL).stdout.strip()
                            for tool in ("claude", "codex")})
 
     def cli(*args, stdin=""):
-        done = subprocess.run([sys.executable, str(kurama/"kurama.py"), "--family", str(clones), *args],
+        done = subprocess.run([sys.executable, str(kurama/"kurama.py"), "--family", str(clones),
+                               *(["--models", str(models)] if models else []), *args],
                               input=stdin, cwd=project, env=env, capture_output=True, text=True, timeout=4*3600)
         try:
             reply = json.loads(done.stdout)
@@ -350,6 +357,9 @@ def drive(name, case, graph, kurama, family, where, limit, result):
         return reply
 
     text = case["request"] if isinstance(case["request"], str) else source(case["request"], family).read_text()
+    judges = [HERE/"replay.py", HERE/"score.py", *([source(case["expect"], family)] if "expect" in case else [])]
+    result["conditions"] = {"request": digest(text), "case": digest(case),
+                            "evaluator": digest([path.read_text() for path in judges])}
     flags = ["--max-calls", str(limit)]+(["--max-repairs", str(case["max_repairs"])]
                                          if "max_repairs" in case else [])
     first = cli("research" if case["mode"] == "research" else "run", "--local", *flags, stdin=text)
@@ -359,6 +369,8 @@ def drive(name, case, graph, kurama, family, where, limit, result):
         return
     folder, state = found
     run, reply = state["id"], first
+    # As the run has them, also when the case leaves the limit to the checkout.
+    result["conditions"].update(max_repairs=state["max_repairs"], memory_packets=len(state.get("memory") or []))
     # The option that the checkpoint recommends: the researcher's own finding, with unchanged sources.
     offer = [row for row in first.get("existing") or [] if row.get("no_change") and row.get("current")]
     result.update(id=run, checkpoint={key: first.get(key) for key in ("phase", "next", "existing", "can_stop")})
@@ -381,7 +393,7 @@ def drive(name, case, graph, kurama, family, where, limit, result):
     changed = result["changed"] = differs(before, after)
     if case["mode"] == "delivery":
         # Before the hidden checks run the project: what they leave there would be a new tree for Niten.
-        result["binding"] = {"evaluated": tree(after), **identity(state, family, env)}
+        result["binding"] = {"evaluated": digest(after), **identity(state, family, env)}
     checks = result["checks"]
     if "expect" in case:
         spec = case["expect"]
@@ -420,14 +432,14 @@ def drive(name, case, graph, kurama, family, where, limit, result):
             f"ends at {state['phase']} with {state.get('verdict')}"]
 
 
-def run_job(job, name, case, graph, kurama, family, arm, limit):
+def run_job(job, name, case, graph, kurama, family, arm, limit, models=None):
     """One job. It always returns a result: a crash of the runner or a timeout is recorded with what was spent."""
     result = {"job": job, "arm": arm, "graph": graph, "limit": limit, "steps": [], "checks": {}, "id": None,
               "phase": None, "verdict": None, "retro": None, "brief": None, "plan": None, "binding": None}
     with tempfile.TemporaryDirectory(prefix="kurama-replay-") as temp:
         where = Path(temp).resolve()
         try:
-            drive(name, case, graph, kurama, family, where, limit, result)
+            drive(name, case, graph, kurama, family, where, limit, result, models)
         except Exception as exc:  # the units are spent whatever went wrong here
             result["error"] = f"{type(exc).__name__}: {exc}"[:600]
             result["checks"]["runner"] = ["the runner failed: "+result["error"]]
@@ -480,27 +492,28 @@ def describe(row):
                                f"{row['binding']})" if "binding" in row else "")
 
 
-def compare(results, base, candidate, as_json=False):
+def compare(results, base, candidate, leaf="revisions.kurama", as_json=False):
     """Each job of two arms: the classes, the verdict on the pair, the failed checks by kind, then what it cost."""
     arms = {"baseline": base, "candidate": candidate}
     rows = {side: {path.stem: json.loads(path.read_text()) for path in sorted((results/arm).glob("*.json"))}
             for side, arm in arms.items()}
-    report = {}
-    for job in sorted({*rows["baseline"], *rows["candidate"]}):
-        report[job] = score.compare(*(rows[side].get(job) for side in arms))
-        for side in arms:
-            if job in rows[side]:
-                report[job][side]["figures"] = {key: value for key, value in figures(rows[side][job]).items()
-                                                if key != "failed"}
+    report = score.arms(*rows.values(), leaf)
+    for side in arms:
+        for job, result in rows[side].items():
+            report["jobs"][job][side]["figures"] = {key: value for key, value in figures(result).items()
+                                                    if key != "failed"}
     if as_json:
-        return print(json.dumps({"arms": arms, "jobs": report}, indent=2, ensure_ascii=False))
-    for job, row in report.items():
+        return print(json.dumps({"arms": arms, **report}, indent=2, ensure_ascii=False))
+    print(f"{leaf}: "+" → ".join(", ".join(report["vary"][side]) or "?" for side in arms))
+    for job, row in report["jobs"].items():
         pair, sides = row["pair"], {side: row[side] for side in arms}
         print(f"\n{job}")
         for side, judged in sides.items():
             print(f"  {side}{'' if arms[side] == side else ' '+arms[side]}: {describe(judged)}")
         print(f"  pair: {pair['verdict']} (" + ("; ".join(pair["why"]) if "why" in pair else pair["to"]
               if pair["from"] == pair["to"] else f"{pair['from']} → {pair['to']}")+")")
+        if pair.get("unreported"):
+            print(f"  requested, not reported: {', '.join(pair['unreported'])}")
         for side, judged in sides.items():
             for kind, checks in (judged or {}).get("failed", {}).items():
                 for check, wrong in checks.items():
@@ -535,21 +548,27 @@ def main():
     run = commands.add_parser("run")
     run.add_argument("--kurama", type=Path, required=True, help="the Kurama checkout to run")
     run.add_argument("--arm", required=True, help="name for this checkout's results, such as baseline")
+    run.add_argument("--models", type=Path, help="the model profile of this arm (default: the checkout's models.json)")
     run.add_argument("--family", type=Path, default=HERE.parents[1], help="the folder of the sibling clones")
     run.add_argument("--only", action="append", help="run only this job (repeatable)")
     run.add_argument("--cap", type=int, default=45, help="call units for all arms in the results folder together")
     pair = commands.add_parser("compare")
     pair.add_argument("baseline")
     pair.add_argument("candidate")
+    pair.add_argument("--vary", choices=score.LEAVES, default="revisions.kurama", metavar="LEAF",
+                      help="the one setting that the arms may differ in (default: %(default)s)")
     pair.add_argument("--json", action="store_true", help="print the same as JSON")
     args = parser.parse_args()
     if args.command == "compare":
-        return compare(args.results, args.baseline, args.candidate, args.json)
+        return compare(args.results, args.baseline, args.candidate, args.vary, args.json)
     if os.getenv("CLAUDE_CODE_SAFE_MODE", "").lower() not in ("", "0", "false"):
         parser.exit(2, "replay.py: Claude Code's safe mode loads no graph tool. Unset CLAUDE_CODE_SAFE_MODE.\n")
     if not re.fullmatch(r"[\w.-]+", args.arm) or args.arm in (".", ".."):
         parser.exit(2, "replay.py: an arm is one folder name, because the cap counts the folders of one level\n")
     kurama, family = args.kurama.expanduser().resolve(), args.family.expanduser().resolve()
+    models = args.models and args.models.expanduser().resolve()
+    if models and not models.is_file():
+        parser.exit(2, f"replay.py: no model profile at {models}\n")
     graphs = (kurama/"hakke/graph.py").is_file()  # a checkout before the graph tool has one research job
     jobs = {}
     for path in sorted((HERE/"cases").glob("*.json")):
@@ -581,7 +600,7 @@ def main():
                 print(f"{job}: {result['checks']['run'][0]}")
                 continue
             held.write_text(str(limit))
-        result = run_job(job, name, case, graph, kurama, family, args.arm, limit)
+        result = run_job(job, name, case, graph, kurama, family, args.arm, limit, models)
         with hold(args.results):  # the result appears and the reservation goes in one step for every reader
             publish(path, result)
             held.unlink()

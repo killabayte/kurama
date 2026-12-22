@@ -132,3 +132,19 @@ Found on the way: Niten's `status` adds a tree that it has not seen to its own o
 Review: gpt-6.3-astra at `xhigh`, read-only, two code rounds. The first found no result with a wrong class, binding or verdict. It found that a staging setting which the project's reader cannot read also failed `production`, that three tests took their expectation from the table under test, and that these records and the evidence left out part of the classes. All of it is fixed here. The second approved the fixes and corrected three sentences of the records.
 
 Limits: a result saved before this change can fail `production` for an extra file alone, and its class then says more than it should. None of the eleven does. A run that is planned again after a rejection has no Niten session for the new plan, so its judgment does not count. The class does not say why a run stopped. Next check: as in R34.
+
+## One declared factor, and what ran · 2026-12-22 (candidate)
+
+Base 9754772, outside a cycle. Issue #27, the first of its two pull requests and the second of six pieces of the bench of issue #4. No private run read beyond the eleven saved results. No paid call.
+
+Cause: `compare` had a fixed list of settings that must be equal, so the thing under study could be nothing but the Kurama revision. The list left out the request, the case, the evaluator and the repair limit. A checkout with uncommitted changes had the same label as any other state of it. No record said which model answered a call.
+
+Change (R35): `score.py` has the list of leaves that a comparison can vary, and refuses a whole role. It compares every other recorded setting, what Kagami supplied and what the clients reported, between the arms and never with each other. `replay.py run` takes `--models FILE` and records the conditions, with the repair limit and the memory packets as the run has them. Hakke keeps the IDs under `modelUsage` of its two Claude replies in the receipts, and `retro` and `budget` show them as `reported_models`. No saved step, prompt or decision of a run changes. The version is 1.6.0, not released.
+
+The saved matrix: every class stays as it was, and none of its four jobs with a result in both arms is a pair any more. The results have no recorded conditions, and the candidate checkout had uncommitted changes. The eleventh result, a later `usage` run, has no counterpart. All remain readable as results.
+
+Proof, offline: in `tests/test_score.py` every leaf alone gives a fair pair, and with `revisions.kurama` as the declared leaf every other recorded setting gives `also differs in`. The same file has a leaf that is equal in both arms, uncommitted changes, unknown conditions, a model that did not take effect, an alias, several reported IDs, a role that reports nothing, and an arm in which the leaf has two values. The driver test of `tests/test_replay.py` runs two profiles with one checkout. `test_all` reads the reported models from a delivery, from a receipt without them and from none.
+
+Review: gpt-6.3-astra at `xhigh`, read-only, one code round, approved with small fixes. It found no wrong verdict for an ordinary pair of valid results. It found a crash of `compare` on a result whose profile Kurama had refused, a missing null in `budget`, and three things that no test of plain `make test` or no test at all would have caught: a whole role as the leaf, a `--models` that the runner drops, and a constant digest. Three sentences here said more than the evidence. All of it is fixed.
+
+Limits: a reported ID says what the client's reply names, and nobody else confirms it. The planner and the reviewers report nothing. A client that names an extra helper model in one arm only makes the two results no pair, unless the model of that role is the declared leaf: then the pair stands. Next check: as in R35.

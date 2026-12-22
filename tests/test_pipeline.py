@@ -126,10 +126,17 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(retro["acceptance"]["verdicts"], ["PASS", "PASS"])
         self.assertEqual(retro["skills"][0]["claude"]["input_tokens"], {"value": 18, "measured": 1})
         self.assertEqual(retro, self.cli("retro", run))
+        # Hakke's two Claude calls keep the model that the reply names. A receipt of an earlier version has none.
+        named=lambda data: [row["reported_models"] for row in data["attempts"] if "reported_models" in row]
+        self.assertEqual(named(retro), [["claude-opus-5-6"]]*3)  # the researcher and two stages
+        receipt=Path(out["run_dir"])/"call-0.json"
+        receipt.write_text(json.dumps({k:v for k, v in json.loads(receipt.read_text()).items() if k != "models"}))
+        self.assertEqual(named(self.cli("retro", run)), [None]+[["claude-opus-5-6"]]*2)
         # A lost receipt leaves the acceptance alone, and its tokens are unknown, not zero.
-        (Path(out["run_dir"])/"call-0.json").unlink()
+        receipt.unlink()
         blind=self.cli("retro", run)
         self.assertEqual([blind["accepted"], blind["skills"][0]["claude"]["input_tokens"]["value"]], [True, None])
+        self.assertEqual([named(blind), named(self.cli("budget", run))], [[None]+[["claude-opus-5-6"]]*2]*2)
         self.assertEqual(blind["time"]["call_seconds"]["measured"], 9)  # ten calls, one with no known end
 
     def test_reuse_stop(self):
