@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+from textwrap import indent
 import unittest
 
 SKILL=Path(__file__).resolve().parents[1]/".claude/skills/add-skill"
@@ -66,8 +67,8 @@ class Family(unittest.TestCase):
         git("b", "commit", "-q", "--allow-empty", "-m", "two")
         (root/"a/.github/workflows").mkdir(parents=True)
         (root/"a/.github/workflows/ci.yml").write_text(
-            "steps:\n  - uses: actions/checkout@v4\n    with:\n      ref: '"
-            + git("b", "rev-parse", "HEAD")+"'\n      repository: o/b\n")
+            "jobs:\n  test:\n    steps:\n    - uses: actions/checkout@v4\n      with:\n        ref: '"
+            + git("b", "rev-parse", "HEAD")+"'\n        repository: o/b\n")
         git("a", "add", "-A")
         git("a", "commit", "-qm", "pin")
         catalog=family.parse(json.dumps(SMALL))
@@ -85,7 +86,7 @@ class Family(unittest.TestCase):
         self.assertEqual(family.inspect(catalog, root, root/"a")[0]["b"], {"state": "absent"})
 
     def test_pins(self):
-        """What each form of a workflow makes of the evidence. The producer has the commit OLD and lacks NEW."""
+        """Workflow reader cases. The producer's HEAD includes OLD but does not descend from NEW."""
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root=Path(tmp.name).resolve()
@@ -105,8 +106,8 @@ class Family(unittest.TestCase):
         use="  - uses: actions/checkout@v4\n"
         block=lambda ref: use+f"    with:\n      repository: o/b\n      ref: {ref}\n"
         flow=lambda ref: use+f"    with: {{repository: o/b, ref: {ref}}}\n"
-        note=lambda slug: f"  - name: note\n    env:\n      repository: {slug}\n      ref: main\n"
-        loose="a CI checkout of b pins no commit"
+        note=lambda slug: f"  - name: note\n    run: echo ok\n    env:\n      repository: {slug}\n      ref: main\n"
+        loose, value="a CI checkout of b pins no commit", "ci.yml: an unread `uses` value"
         for title, steps, ci, stale, behind in (
                 ("block", block("OLD"), ["b"], [], []),
                 ("flow, quoted and reversed", use+"    with: {'ref': 'OLD', path: x, \"repository\": \"o/b\"}\n", ["b"], [], []),
@@ -129,17 +130,33 @@ class Family(unittest.TestCase):
                 ("alias", use+"    with: *pin\n", [], ["ci.yml: a checkout with an unread `with`"], []),
                 ("merge key", use+"    with:\n      <<: *pin\n", [], ["ci.yml: a checkout with an unread `with`"], []),
                 ("step in braces", "  - {uses: actions/checkout@v4, with: {repository: o/b, ref: NEW}}\n", [],
-                 ["ci.yml: a checkout step in an unread form"], [])):
+                 ["ci.yml: a step in an unread form"], []),
+                ("another action in braces", "  - {uses: o/z@v1, with: {repository: o/b}}\n", [], [], []),
+                ("folded name of the action", block("OLD")+block("NEW").replace("actions", ">-\n      actions"), ["b"], [value], []),
+                ("name of the action on the next line", block("OLD")+block("NEW").replace("actions", "\n      actions"),
+                 ["b"], [value], []),
+                ("alias for the action", block("OLD")+block("NEW").replace("actions/checkout@v4", "*co"), ["b"], [value], []),
+                ("alias for a step", block("OLD")+"  - *co\n", ["b"], ["ci.yml: a step in an unread form"], []),
+                ("`uses` in the environment", "  - run: echo ok\n    env:\n      uses: actions/checkout@v4\n", [], [], []),
+                ("`uses` as an input", "  - uses: o/z@v1\n    with:\n      uses: actions/checkout@v4\n", [], [], [])):
             with self.subTest(title):
                 (root/"a/.github/workflows/ci.yml").write_text(
-                    "jobs:\n  test:\n    steps:\n"+steps.replace("OLD", old).replace("NEW", new))
+                    "jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    + indent(steps.replace("OLD", old).replace("NEW", new), "    "))
                 catalog=copy.deepcopy(SMALL)
                 catalog["projects"]["a"]["ci"]=ci
                 state, found=family.inspect(catalog, root, root/"a")
                 self.assertEqual(state["a"]["stale"], stale)
                 self.assertEqual([row["pin"] for row in found], [new for _ in behind])
         catalog["projects"]["a"]["ci"]=[]
-        for call, stale in (("./.github/workflows/ci.yml", []), ("o/z/.github/workflows/test.yml@v1",
-                            ["ci.yml: the workflow o/z/.github/workflows/test.yml@v1 is not in this checkout"])):
-            (root/"a/.github/workflows/ci.yml").write_text(f"jobs:\n  test:\n    uses: {call}\n")
-            self.assertEqual(family.inspect(catalog, root, root/"a")[0]["a"]["stale"], stale)
+        far="o/z/.github/workflows/test.yml@v1"
+        for job, stale in (("\n    uses: ./.github/workflows/ci.yml", []),
+                           (f"\n    uses: {far}", [f"ci.yml: the workflow {far} is not in this checkout"]),
+                           ("\n    uses: *far", [value]),
+                           (f" {{uses: {far}}}", ["ci.yml: `test` in an unread form"]),
+                           ("\n    steps: *steps", ["ci.yml: `steps` in an unread form"]),
+                           ("\n    steps: [{uses: actions/checkout@v4}]", ["ci.yml: `steps` in an unread form"]),
+                           ("\n    strategy:\n      matrix:\n        include:\n          - uses: actions/checkout@v4", [])):
+            with self.subTest(job):
+                (root/"a/.github/workflows/ci.yml").write_text(f"jobs:\n  test:{job}\n")
+                self.assertEqual(family.inspect(catalog, root, root/"a")[0]["a"]["stale"], stale)

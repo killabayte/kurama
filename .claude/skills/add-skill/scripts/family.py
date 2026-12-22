@@ -112,7 +112,7 @@ def checkout(step):
     keys = [i for i, (column, _) in enumerate(step) if column == step[0][0]]
     at = next((i for i in keys if pair(step[i][1])[0] == "with"), None)
     if at is None:
-        return None if any(pair(step[i][1])[0] == "<<" for i in keys) else {}
+        return {}
     value = pair(step[at][1])[1]
     if value.startswith("{") and value.endswith("}"):
         inputs = dict(pair(key+":"+text) for key, text in
@@ -125,37 +125,54 @@ def checkout(step):
     return None if "<<" in inputs else {key.lower(): value for key, value in inputs.items()}
 
 
+HIDES = re.compile(r"""uses["']?\s*:\s*["']?(actions/checkout@|[^\w.\s"']|[\w./-]+/\.github/workflows/)""", re.I)
+
+
+def hidden(value):
+    """Whether an alias, or a mapping or a list in brackets, can hold a checkout that `pins` does not see."""
+    return value.startswith("*") or value.startswith(("{", "[")) and bool(value[-1] not in "}]" or HIDES.search(value))
+
+
 def pins(folder):
     """The repositories that the CI of a checkout tests against, with each `ref` that it gives for them.
 
-    This is no YAML parser. It reads the inputs of the checkout steps in the two usual forms. The second result names
-    every place that can hide a repository or a pin from it."""
+    This is a limited reader for direct checkout steps in workflow files. It reads block inputs and one-line
+    mappings and reports selected forms it cannot interpret. It does not inspect the implementation of actions or
+    establish that every checkout has been found."""
     found, unread = {}, []
     for path in sorted((folder/".github/workflows").glob("*.y*ml")):
-        lines, read = rows(path.read_text(encoding="utf-8")), set()
-        for start, (dash, body) in enumerate(lines):
-            if body != "-":
+        lines, above = rows(path.read_text(encoding="utf-8")), []
+        say = lambda what: unread.append(f"{path.name}: {what}")
+        for start, (column, body) in enumerate(lines):
+            # `above` holds the keys that this line stands below. A dash can stand in the column of its key.
+            while above and (above[-1][0] > column or above[-1][0] == column and (body != "-" or above[-1][1] == "-")):
+                above.pop()
+            keys, (key, value) = [name for _, name in above], ("-", "") if body == "-" else pair(body)
+            above.append((column, key))
+            if (keys or [key])[0] != "jobs":
                 continue
-            end = next((i for i in range(start+1, len(lines)) if lines[i][0] <= dash), len(lines))
-            step = lines[start+1:end]
-            uses = [i for i, (column, body) in enumerate(step) if column == step[0][0] and pair(body)[0] == "uses"]
-            if not uses or not pair(step[uses[0]][1])[1].lower().startswith("actions/checkout@"):
-                continue
-            read.add(start+1+uses[0])
-            inputs = checkout(step)
-            repository = (inputs or {}).get("repository")
-            if inputs is None or repository is not None and not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
-                unread.append(f"{path.name}: a checkout with an unread "+("`with`" if inputs is None else "`repository`"))
-            elif repository:  # without one, a step checks out its own repository
-                found.setdefault(repository, set()).add(inputs.get("ref", ""))
-        for i, (_, body) in enumerate(lines):
-            call = re.search(r"""(?:^|[{,]\s*)["']?uses["']?\s*:\s*["']?([^\s"',}]+)""", body)
-            if not call or i in read:
-                continue
-            if call[1].lower().startswith("actions/checkout@"):
-                unread.append(f"{path.name}: a checkout step in an unread form")
-            elif "/.github/workflows/" in call[1] and not (call[1].startswith("./") and (folder/call[1]).is_file()):
-                unread.append(f"{path.name}: the workflow {call[1]} is not in this checkout")
+            if len(keys) < 2 or len(keys) == 2 and key == "steps":  # `jobs`, a job, or its steps
+                if hidden(value):
+                    say(f"`{key}` in an unread form")
+            elif len(keys) == 2 and key == "uses":
+                if not re.match(r"[\w.]", value):
+                    say("an unread `uses` value")
+                elif not (value.startswith("./") and (folder/value).is_file()):
+                    say(f"the workflow {value} is not in this checkout")
+            elif len(keys) == 3 and keys[2] == "steps" and key == "-":
+                step = lines[start+1:next((i for i in range(start+1, len(lines)) if lines[i][0] <= column), len(lines))]
+                inputs = dict(pair(text) for at, text in step if at == step[0][0])
+                if step and hidden(step[0][1]) or "<<" in inputs:
+                    say("a step in an unread form")
+                elif "uses" in inputs and not re.match(r"[\w.]", inputs["uses"]):
+                    say("an unread `uses` value")
+                elif inputs.get("uses", "").lower().startswith("actions/checkout@"):
+                    inputs = checkout(step)
+                    repository = (inputs or {}).get("repository")
+                    if inputs is None or repository is not None and not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
+                        say("a checkout with an unread "+("`with`" if inputs is None else "`repository`"))
+                    elif repository:  # without one, a step checks out its own repository
+                        found.setdefault(repository, set()).add(inputs.get("ref", ""))
     return found, unread
 
 
