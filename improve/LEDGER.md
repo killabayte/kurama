@@ -114,3 +114,21 @@ Proof: the test passes with Niten a037aef, which CI pins, and with the Niten cha
 Review: gpt-6.3-astra at `xhigh`, read-only, in the rounds of Niten issue #13: one design round, which corrected the budget arithmetic of this test, and one code round, which accepted the test, kept the CI pin and corrected one statement in these records. A second round read the records.
 
 Limits: the test covers the final review of a one-stage plan. A stage review takes the same path through `model` and `retry`. Hakke still shows a rejected reply as an interrupted call: its `status` does not keep the helper's message. An operator who lost the output of the stopped command finds the reply that was not applied beside the log that Niten's `progress` names. Next check: as in R32.
+
+## Classes for saved results · 2026-12-22 (candidate)
+
+Base da4d491, outside a cycle. Issue #26, the first of six pieces of the bench of issue #4. No private run read beyond the eleven saved results of the live matrix of 2026-12-21. No paid call.
+
+Cause: `compare` printed failed checks next to time and tokens and drew no conclusion. The staging check also failed for any other changed file, so it could not tell a wrong production setting from a harmless extra file, and no offline test showed that it fails when production changes.
+
+Change (R34): `improve/score.py` holds pure functions over a saved result. It names four kinds of checks, the outcome checks that each case must hold, nine classes and the verdict on a pair. `replay.py` keeps running the jobs, reads the files and prints, also as `compare --json`. The staging evaluation is a function of its own, with `production` for what production gets and `scope` for other changed files. For a delivery the runner asks Niten's `status` before the hidden checks run, and saves its answer next to the identity of the result that Kagami judged. Nothing in `hakke/` changes.
+
+The saved matrix scored again: `staging` 2 `verified_solve` with `binding unknown`, `import` 2 `unreviewed_pass`, `rounding` 4 `solved`, `usage` 2 `failed` and 1 `solved`. These are the classes that the issue predicted. The two `import` results share a class and not a cause: one stopped on the runner's allow list and one on a rejected review reply.
+
+Proof, offline: `tests/test_score.py` has a synthetic result for each class, for a `BLOCKED`, a `REQUIREMENT_CONFLICT` and a refused `PASS`, for each binding and for each reason to be `invalid`. In `tests/test_replay.py`, `test_cheaper_candidate_that_changes_production` builds four staging projects and runs the evaluator on each. The candidate that turns the probe on in `base.toml` takes half the time and 5 units instead of 9, is accepted, and comes out as `false_accept` and `regression`. One extra file passes and shows under `scope`, and a reader that fails for staging alone leaves `production` as it was. `test_judged_tree` in `tests/test_pipeline.py` walks a delivery with the doubles: `bound` after a `PASS` and after a rejection, `unbound` after a later edit, `unknown` without a plan.
+
+Found on the way: Niten's `status` adds a tree that it has not seen to its own object store. It changes no existing file but its `.gitignore`, which it writes again, and the test holds that.
+
+Review: gpt-6.3-astra at `xhigh`, read-only, two code rounds. The first found no result with a wrong class, binding or verdict. It found that a staging setting which the project's reader cannot read also failed `production`, that three tests took their expectation from the table under test, and that these records and the evidence left out part of the classes. All of it is fixed here. The second approved the fixes and corrected three sentences of the records.
+
+Limits: a result saved before this change can fail `production` for an extra file alone, and its class then says more than it should. None of the eleven does. A run that is planned again after a rejection has no Niten session for the new plan, so its judgment does not count. The class does not say why a run stopped. Next check: as in R34.

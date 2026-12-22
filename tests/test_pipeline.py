@@ -657,6 +657,38 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.events().count("work"), 1)
         self.assertIsNone(out["result"])
 
+    def test_judged_tree(self):
+        # The live runner asks Niten which tree stands there and compares it with the one that Kagami judged.
+        sys.path.insert(0, str(BASE/"improve"))
+        self.addCleanup(sys.path.remove, str(BASE/"improve"))
+        import replay
+        import score
+        run=self.ready()
+        folder=Path(self.cli("implement", run)["run_dir"])
+        def files():
+            # Niten writes its `.gitignore` again and opens its lock.
+            return {str(path):path.read_bytes() for root in (self.app, folder) for path in root.rglob("*")
+                    if path.is_file() and path.name not in (".gitignore", ".lock")}
+        def result():
+            state, before=json.loads((folder/"state.json").read_text()), files()
+            facts=replay.identity(state, Path(FAMILY).resolve(), self.env)
+            after=files()
+            self.assertEqual([path for path in before if before[path] != after.get(path)], [])
+            # A tree that Niten has not seen yet goes to its own object store. Nothing else is new.
+            self.assertEqual([path for path in after if path not in before and "/objects-0/" not in path], [])
+            return dict(job="staging", phase=state["phase"], verdict=state["verdict"], binding=facts)
+        told=lambda row: (score.binding(row), score.judgment(row))
+        accepted=result()
+        self.assertEqual(told(accepted), ("bound", "accepted"))
+        (self.tmp/"verdict").write_text("IMPLEMENTATION_DEFECT")
+        self.cli("verify", run, code=1)
+        self.assertEqual(told(result()), ("bound", "rejected"))
+        (self.app/"values.yaml").write_text("ready: changed\n")  # after the judgment
+        self.assertEqual(told(result()), ("unbound", "none"))
+        (folder/"state.json").write_text(json.dumps(dict(json.loads((folder/"state.json").read_text()), plan=None)))
+        lost=result()
+        self.assertEqual([told(lost), list(lost["binding"]["niten"])], [("unknown", "none"), ["error"]])
+
     def test_stale_worktree(self):
         run=self.ready()
         self.cli("resume", run)
