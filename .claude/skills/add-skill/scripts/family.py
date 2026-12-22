@@ -81,23 +81,82 @@ def git(folder, *args):
                           text=True, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
 
 
-def pins(folder):
-    """The repositories that the CI of a checkout tests against, with each `ref` that it gives for them."""
-    steps = []
-    for path in sorted((folder/".github/workflows").glob("*.y*ml")):
-        steps.append({})
-        for line in path.read_text(encoding="utf-8").splitlines():
-            word = line.split("#")[0].strip()
-            if word.startswith("- "):
-                steps.append({})
-            key, _, value = word.partition(":")
-            if key in ("repository", "ref"):  # the two keys of one step, in any order
-                steps[-1][key] = value.strip(" '\"")
-    found = {}
-    for step in steps:
-        if "repository" in step:
-            found.setdefault(step["repository"], set()).add(step.get("ref", ""))
+def rows(text):
+    """The lines of a workflow as column and content, a list dash apart. No comments and no text of `run: |` blocks."""
+    found, block = [], None
+    for line in text.splitlines():
+        body, column = line.strip(), len(line)-len(line.lstrip())
+        if not body or body.startswith("#") or block is not None and column > block:
+            continue
+        body, block = re.sub(r"\s+#.*$", "", body), None
+        while body == "-" or body.startswith("- "):
+            found.append((column, "-"))
+            rest = body[1:].lstrip()
+            body, column = rest, column+len(body)-len(rest)
+        body = re.sub(r"^&\S+\s*", "", body)  # the name of an anchor says nothing about what follows
+        if re.search(r"(^|:\s+)[|>][-+\d]*$", body):
+            block = column
+        if body:
+            found.append((column, body))
     return found
+
+
+def pair(body):
+    """A `key: value` line without quotes and without the name of an anchor."""
+    key, _, value = body.partition(":")
+    return key.strip(" '\""), re.sub(r"^&\S+\s*", "", value.strip()).strip("'\"")
+
+
+def checkout(step):
+    """The inputs of a checkout step in block form or in braces on one line, or None when they stand somewhere else."""
+    keys = [i for i, (column, _) in enumerate(step) if column == step[0][0]]
+    at = next((i for i in keys if pair(step[i][1])[0] == "with"), None)
+    if at is None:
+        return None if any(pair(step[i][1])[0] == "<<" for i in keys) else {}
+    value = pair(step[at][1])[1]
+    if value.startswith("{") and value.endswith("}"):
+        inputs = dict(pair(key+":"+text) for key, text in
+                      re.findall(r"""([\w'"<-]+)\s*:\s*("[^"]*"|'[^']*'|[^,}]*)""", value))
+    elif value:
+        return None
+    else:
+        below = step[at+1:next((i for i in keys if i > at), len(step))]
+        inputs = dict(pair(body) for column, body in below if column == below[0][0])
+    return None if "<<" in inputs else inputs
+
+
+def pins(folder):
+    """The repositories that the CI of a checkout tests against, with each `ref` that it gives for them.
+
+    This is no YAML parser. It reads the inputs of the checkout steps in the two usual forms. The second result names
+    every place that can hide a repository or a pin from it."""
+    found, unread = {}, []
+    for path in sorted((folder/".github/workflows").glob("*.y*ml")):
+        lines, read = rows(path.read_text(encoding="utf-8")), set()
+        for start, (dash, body) in enumerate(lines):
+            if body != "-":
+                continue
+            end = next((i for i in range(start+1, len(lines)) if lines[i][0] <= dash), len(lines))
+            step = lines[start+1:end]
+            uses = [i for i, (column, body) in enumerate(step) if column == step[0][0] and pair(body)[0] == "uses"]
+            if not uses or not pair(step[uses[0]][1])[1].lower().startswith("actions/checkout@"):
+                continue
+            read.add(start+1+uses[0])
+            inputs = checkout(step)
+            repository = (inputs or {}).get("repository")
+            if inputs is None or repository is not None and not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
+                unread.append(f"{path.name}: a checkout with an unread "+("`with`" if inputs is None else "`repository`"))
+            elif repository:  # without one, a step checks out its own repository
+                found.setdefault(repository, set()).add(inputs.get("ref", ""))
+        for i, (_, body) in enumerate(lines):
+            call = re.search(r"""(?:^|[{,]\s*)["']?uses["']?\s*:\s*["']?([^\s"',}]+)""", body)
+            if not call or i in read:
+                continue
+            if call[1].lower().startswith("actions/checkout@"):
+                unread.append(f"{path.name}: a checkout step in an unread form")
+            elif "/.github/workflows/" in call[1] and not (call[1].startswith("./") and (folder/call[1]).is_file()):
+                unread.append(f"{path.name}: the workflow {call[1]} is not in this checkout")
+    return found, unread
 
 
 def inspect(catalog, family, here=HERE):
@@ -115,7 +174,8 @@ def inspect(catalog, family, here=HERE):
             state[name] = {"state": "absent"}  # no checkout, or one that Git cannot read
         else:
             stale = [f"no file {path}" for path in files(project) if not (folder/path).is_file()]
-            tested[name] = pins(folder)
+            tested[name], unread = pins(folder)
+            stale += unread
             ci = sorted(ids.get(slug, slug) for slug in tested[name])
             if ci != sorted(project.get("ci", [])):
                 stale.append("its CI tests against "+(", ".join(ci) or "no sibling"))

@@ -83,3 +83,62 @@ class Family(unittest.TestCase):
                          ["no file docs/integration.md", "its CI tests against b"])
         (root/"b/.git").rename(root/"gone")
         self.assertEqual(family.inspect(catalog, root, root/"a")[0]["b"], {"state": "absent"})
+
+    def test_pins(self):
+        """What each form of a workflow makes of the evidence. The producer has the commit OLD and lacks NEW."""
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root=Path(tmp.name).resolve()
+        def git(name, *args):
+            return subprocess.run(["git", "-C", root/name, "-c", "user.name=Local", "-c", "user.email=test@example.org",
+                                   *args], check=True, capture_output=True, text=True).stdout.strip()
+        for name in "ab":
+            (root/name/".github/workflows").mkdir(parents=True)
+            git(name, "init", "-q")
+            (root/name/"SKILL.md").write_text(name)
+            git(name, "add", "-A")
+            git(name, "commit", "-qm", "one")
+        old=git("b", "rev-parse", "HEAD")
+        git("b", "commit", "-q", "--allow-empty", "-m", "two")
+        new=git("b", "rev-parse", "HEAD")
+        git("b", "reset", "-q", "--hard", old)
+        use="  - uses: actions/checkout@v4\n"
+        block=lambda ref: use+f"    with:\n      repository: o/b\n      ref: {ref}\n"
+        flow=lambda ref: use+f"    with: {{repository: o/b, ref: {ref}}}\n"
+        note=lambda slug: f"  - name: note\n    env:\n      repository: {slug}\n      ref: main\n"
+        loose="a CI checkout of b pins no commit"
+        for title, steps, ci, stale, behind in (
+                ("block", block("OLD"), ["b"], [], []),
+                ("flow, quoted and reversed", use+"    with: {'ref': 'OLD', path: x, \"repository\": \"o/b\"}\n", ["b"], [], []),
+                ("block, not reachable", block("NEW"), ["b"], [], ["NEW"]),
+                ("flow, not reachable", flow("NEW"), ["b"], [], ["NEW"]),
+                ("flow, and the catalog has the same hole", flow("NEW"), [], ["its CI tests against b"], ["NEW"]),
+                ("block and flow", block("OLD")+flow("NEW"), ["b"], [], ["NEW"]),
+                ("another key of the step", block("NEW")+"    env:\n      ref: OLD\n", ["b"], [], ["NEW"]),
+                ("no checkout", note("o/b"), [], [], []),
+                ("a checkout and notes", block("OLD")+note("o/b")+note("o/z"), ["b"], [], []),
+                ("text of a script", "  - run: |\n      cat <<X\n      - uses: actions/checkout@v4\n        with: *x\n", [], [], []),
+                ("its own repository", use+"    with:\n      ref: ${{ github.sha }}\n", [], [], []),
+                ("no ref", use+"    with: {repository: o/b}\n", ["b"], [loose], []),
+                ("short ref", block("abc12"), ["b"], [loose], []),
+                ("branch", flow("main"), ["b"], [loose], []),
+                ("dynamic ref", block("${{ inputs.ref }}"), ["b"], [loose], []),
+                ("dynamic repository", use+"    with:\n      repository: ${{ matrix.slug }}\n", [],
+                 ["ci.yml: a checkout with an unread `repository`"], []),
+                ("alias", use+"    with: *pin\n", [], ["ci.yml: a checkout with an unread `with`"], []),
+                ("merge key", use+"    with:\n      <<: *pin\n", [], ["ci.yml: a checkout with an unread `with`"], []),
+                ("step in braces", "  - {uses: actions/checkout@v4, with: {repository: o/b, ref: NEW}}\n", [],
+                 ["ci.yml: a checkout step in an unread form"], [])):
+            with self.subTest(title):
+                (root/"a/.github/workflows/ci.yml").write_text(
+                    "jobs:\n  test:\n    steps:\n"+steps.replace("OLD", old).replace("NEW", new))
+                catalog=copy.deepcopy(SMALL)
+                catalog["projects"]["a"]["ci"]=ci
+                state, found=family.inspect(catalog, root, root/"a")
+                self.assertEqual(state["a"]["stale"], stale)
+                self.assertEqual([row["pin"] for row in found], [new for _ in behind])
+        catalog["projects"]["a"]["ci"]=[]
+        for call, stale in (("./.github/workflows/ci.yml", []), ("o/z/.github/workflows/test.yml@v1",
+                            ["ci.yml: the workflow o/z/.github/workflows/test.yml@v1 is not in this checkout"])):
+            (root/"a/.github/workflows/ci.yml").write_text(f"jobs:\n  test:\n    uses: {call}\n")
+            self.assertEqual(family.inspect(catalog, root, root/"a")[0]["a"]["stale"], stale)
