@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from hakke.cli import main
-from hakke.store import atomic, create
+from hakke.store import atomic, create, locked
 
 BASE=Path(__file__).resolve().parents[1]
 FAMILY=os.environ.get("TEST_FAMILY")
@@ -704,6 +704,48 @@ class Pipeline(unittest.TestCase):
         research=json.loads((Path(row["run_dir"])/"state.json").read_text())["research"]
         self.assertEqual(json.loads((Path(research)/"run.json").read_text())["effort"], "high")
         self.assertEqual(self.cli("resume", row["id"])["phase"], "awaiting_approval")
+
+    def test_research_only_recovery(self):
+        """A research-only run keeps its scope. After an interrupted call and after a clarification it stops at the
+        brief. `resume` from the brief plans, and from then on the run plans like any other."""
+        self.env["BREAK_RESEARCH"]="1"
+        self.cli("research", task="Enable readiness in staging", code=2)
+        run=self.cli("list")[0]["id"]
+        del self.env["BREAK_RESEARCH"]
+        row=self.cli("resume", run, "--retry")
+        self.assertEqual([row["phase"], self.events()], ["researched", ["shinobi"]*2])
+        row=self.cli("clarify", run, task="Only the staging file.")
+        self.assertEqual([row["phase"], self.events()], ["researched", ["shinobi"]*3])
+        self.assertEqual(self.cli("resume", run)["phase"], "awaiting_approval")
+        self.assertEqual(self.events()[3:], ["shogun", "review-plan"])
+        row=self.cli("clarify", run, task="Keep production as it is.")
+        self.assertEqual([row["phase"], self.events()[5:]], ["awaiting_approval", ["shinobi", "shogun", "review-plan"]])
+
+    def test_research_only_late_creator(self):
+        """A run has its ID before its first command holds the lock. A clarification that gets in between seals the
+        brief. The command that made the run then meets a brief that it did not seal, and only `resume` plans."""
+        @contextlib.contextmanager
+        def late(repos):
+            run=self.cli("list")[0]["id"]
+            self.assertEqual(self.cli("clarify", run, task="Only the staging file.")["phase"], "researched")
+            with locked(repos):
+                yield
+        out, here, mask=io.StringIO(), os.getcwd(), os.umask(0o077)
+        os.chdir(self.app)
+        try:
+            with patch.dict(os.environ, self.env, clear=True), patch("hakke.cli.locked", late), \
+                    patch("sys.stdin", io.StringIO("Enable readiness in staging")), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(["research"]), 0)
+        finally:
+            os.chdir(here)
+            os.umask(mask)
+        row=json.loads(out.getvalue())
+        state=json.loads((Path(row["run_dir"])/"state.json").read_text())
+        self.assertEqual([row["phase"], self.events(), state["handoffs"], state["research_only"]],
+                         ["researched", ["shinobi"], [], True])
+        self.assertEqual(self.cli("resume", row["id"])["phase"], "awaiting_approval")
+        self.assertEqual(self.events()[1:], ["shogun", "review-plan"])
 
     def test_no_exa(self):
         self.env["NO_EXA"]="1"

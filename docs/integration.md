@@ -7,7 +7,7 @@ Run `python3 kurama.py [--family DIR] [--models FILE] COMMAND` from the primary 
 | Command | Input and effect |
 | --- | --- |
 | `--version` / `doctor [--local]` | Version text or a JSON dependency check. No model turn. `omokage` reports whether the optional clone is present. `graph` reports whether the researcher gets Shinobi's graph tool. |
-| `research` / `run` / `plan` | Read stdin. With `--turns`, send a JSON array of user strings. Research stops after sealing. Run and plan go to approval. They stop once at `researched` when the new brief names an existing option that needs no change and the run has had no implementation call. `resume` then plans. Repeatable `--memory FILE` adds one Omokage context packet per reader. |
+| `research` / `run` / `plan` | Read stdin. With `--turns`, send a JSON array of user strings. Research stops after sealing. The run keeps that scope: after `resume ID --retry` or `clarify ID` it stops at the new brief again, until `resume ID` from a brief plans. Run and plan go to approval. They stop once at `researched` when the new brief names an existing option that needs no change and the run has had no implementation call. `resume` then plans. Repeatable `--memory FILE` adds one Omokage context packet per reader. |
 | `list` / `status ID` / `budget ID` | Run IDs and phases, a saved checkpoint or reservations with partial usage. |
 | `approve ID KEY` | Record a fresh human decision. Stop at `ready`. |
 | `implement ID` | Start or continue approved work through acceptance. A run with memory first needs a fresh Omokage check receipt for every packet. |

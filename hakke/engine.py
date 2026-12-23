@@ -378,7 +378,8 @@ class Engine:
             raise Stop("Unexpected handoff path")
         if str(plan) not in s["handoffs"]:
             s["handoffs"].append(str(plan))
-        self.step("draft", "linked Shogun", plan=str(plan), approval=None, key=None, stage=None)
+        # The user went on from a brief: from here the run plans like any other.
+        self.step("draft", "linked Shogun", plan=str(plan), approval=None, key=None, stage=None, research_only=False)
 
     def replan(self):
         # Observations belong in background, never mixed into blind user requirements.
@@ -508,16 +509,20 @@ class Engine:
             s.update(approval=None, key=None)
         self.repair(ROUTES[verdict], verdict)
 
-    def drive(self, until_research=False):
+    def drive(self, resumed=False):
+        """`resumed`: the command is `resume`. No other command plans from the brief of a research-only run."""
         s = self.s
         actions = {"research": self.research, "researched": self.handoff, "draft": self.plan,
                    "plan_review": self.plan, "ready": self.start, "work": self.work,
                    "code_review": self.code_review, "verify": self.verify, "replan": self.replan}
         sealed = False
         while s["phase"] in actions:
-            # A new brief that needs no change waits for the user once, before any plan call, in a run that has
-            # built nothing. `resume` goes on.
-            if s["phase"] == "researched" and (until_research or sealed and s.get("reuse") and untouched(s)):
+            # A new brief waits for the user once. In a research-only run, every one does: the run keeps that
+            # scope, so a recovery or a clarification stops here too, and so does the command that made the run
+            # when another command sealed the brief first. In another run, a brief that needs no change waits,
+            # before any plan call, if the run has built nothing. `resume` goes on.
+            if s["phase"] == "researched" and (s.get("research_only") and (sealed or not resumed)
+                                               or sealed and s.get("reuse") and untouched(s)):
                 return
             if s["phase"] in ("ready", "work", "code_review", "verify"):
                 self.check()

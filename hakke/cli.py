@@ -101,7 +101,7 @@ def execute(args):
                             for k in ("value", "source")], "memory packet")
         targets = [root]+[str(repo(p)) for p in args.repo]
         folder = create(targets, family, read(args.models), turns, args.max_calls, args.max_repairs,
-                        local, memory)
+                        local, memory, action == "research")
         args.id = folder.name
         print("Run "+folder.name, file=sys.stderr, flush=True)
     folder, state = load(root, args.id)
@@ -157,7 +157,7 @@ def advance(args, folder, state, memory):
         if args.extend:
             state["max_calls"] += args.extend
             save(folder, state, "user extended budget")
-    engine.drive(until_research=action == "research")
+    engine.drive(action == "resume")
     return report(state, folder, engine.c)
 
 
