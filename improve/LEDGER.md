@@ -388,3 +388,17 @@ Proof: the two command blocks of the new part, taken from the page as written an
 Limits: the listing reads what `family.py` reads, so a checkout that it reports as not read is listed as such and not counted. It needs the reader from commit 9200c7c on, so it does not run on the sets of 1.5.1 and 1.6.0. The declared runtimes are read by hand from each action's `action.yml`. The step records decisions and moves nothing. No release has used it.
 
 Corrections to two entries above, which their reviews asked for. In the entry for issue #54: after the first step of `test_checkouts` the answer is complete and the producer is clean; the entry says "complete and clean". In the entry for issue #55: the earlier page called the question open by name in two places, and treated the provider's permission as a condition elsewhere; the entry says "in three places".
+
+## The catalogue follows the CI of Niten and Shogun · 2026-12-23 (candidate)
+
+Base d865b3f with the changes for issues #52 to #56, outside a cycle. R46. Niten's issue 20 and Shogun's issue 22 each asked for this as a pull request of Kurama's own. No code changed.
+
+Question: does the catalogue still say which siblings each CI tests against?
+
+Cause: Niten's CI now checks out Shogun, Kagami, Kurama and Shinobi, and Shogun's checks out Shinobi, Niten, Kagami, Kurama and Omokage. The catalogue listed Shogun alone for Niten and nothing for Shogun. With the seven clones at their `main` of today (Niten 6296f4b, Shogun 25cd583), `family.py check` on Kurama 52ccc01 answers `complete: false`: both entries are stale, with the reasons "its CI tests against kagami, kurama, shinobi, shogun" and "its CI tests against kagami, kurama, niten, omokage, shinobi".
+
+Change: `family.json` gets the two `ci` lists. In `docs/compatibility.md` the procedure runs a new job `shogun-callers`, expects four suites without a skip from it and the three handoff tests by name, expects two suites from `niten-callers`, and says that these lines fit a set with both changes merged. The report of 2026-12-22 stays as it was written.
+
+Proof: with the same seven clones and this change merged into Kurama's `main` in a scratch checkout, `check` answers `complete: true`: no entry is stale and no checkout is behind a pin. On this branch alone it names one pin behind, Shogun's pin of Kurama 74af092, because that commit is a merge on `main` that the branch does not hold. The page's own `ends` and `need` functions, taken from the page as written, accept a log of Niten's `make test-callers` (two suites, the second with one skip) and a log of Shogun's (four suites, no skip, the three named tests passed), and reject Niten's log in the place of Shogun's on all four lines. The two logs come from checkouts with the changes for Niten's issue 21 and Shogun's issue 24 on top; their Makefiles are those of `main`. `make test`, and the tests with the seven clones.
+
+Limits: the whole procedure of the page was not run in a fresh directory. The lines for the two caller jobs were checked on logs of `make test-callers` from this machine, not on logs that the procedure's own `job` function wrote.
