@@ -192,7 +192,10 @@ class Protocol(unittest.TestCase):
 
     def test_existing_options(self):
         fact = dict(key="stage.probe", version=1, value="Use /ready", source="ADR-7", expires=str(date.today()))
-        body = dict(schema="omokage.context.v1", scope="p1", reader="shinobi", facts=[fact])
+        # Short values that also stand in a reference, a source and a coverage of the brief below.
+        short = [{**fact, "key": key, "value": value} for key, value in (("a.digit", "1"), ("b.word", "full"),
+                                                                           ("c.path", "tool.py"))]
+        body = dict(schema="omokage.context.v1", scope="p1", reader="shinobi", facts=[*short, fact])
         raw = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
         (self.base/"packet.json").write_text(json.dumps({"payload": body, "sha256": hashlib.sha256(raw).hexdigest()}))
         brief = self.base/"brief"
@@ -238,7 +241,11 @@ class Protocol(unittest.TestCase):
         # Fact values of the run's packets stay out of a report. A packet that cannot be read hides the text.
         s.update(reuse=2, memory=[dict(reader="shinobi", scope="p1", versions={"stage.probe": 1},
                                        path=str(self.base/"packet.json"), sha256=hashlib.sha256(raw).hexdigest())])
-        self.assertEqual(shown([])["existing"][0]["claim"], "`tool --by worker` prints it. [memory] too.")
+        row = shown([])["existing"][0]
+        self.assertEqual(row["claim"], "`tool --by worker` prints it. [memory] too.")
+        # The fields that no model wrote stay whole, so the references and the path still resolve.
+        self.assertEqual([row[k] for k in ("finding", "coverage", "refs", "sources", "current")],
+                         [2, "full", ["T1", "L2"], ["1:tool.py:3-9"], True])
         (self.base/"packet.json").write_text("{}")
         out = shown([])
         self.assertEqual([sorted(set(found[1])-set(out["existing"][0])), out["existing"][0]["current"]],

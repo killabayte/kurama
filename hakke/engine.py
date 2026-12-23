@@ -92,7 +92,8 @@ def existing(s, folder, client=None):
         try:  # as for a pause reason: no fact value of a packet in a report
             for packet in s["memory"]:
                 client.memory(packet["reader"])
-            rows = client.hide(rows)
+            for row in rows:  # only the words of a model: a short value must not break a reference or a path
+                row.update({key: client.hide(row[key]) for key in ("claim", "impact")})
         except Stop:
             rows = [{k: v for k, v in row.items() if k not in ("claim", "impact")} for row in rows]
     return rows
