@@ -157,7 +157,7 @@ def advance(args, folder, state, memory):
         if args.extend:
             state["max_calls"] += args.extend
             save(folder, state, "user extended budget")
-    engine.drive()
+    engine.drive(action == "resume")
     return report(state, folder, engine.c)
 
 

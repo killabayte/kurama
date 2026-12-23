@@ -509,7 +509,8 @@ class Engine:
             s.update(approval=None, key=None)
         self.repair(ROUTES[verdict], verdict)
 
-    def drive(self):
+    def drive(self, resumed=False):
+        """`resumed`: the command is `resume`. No other command plans from the brief of a research-only run."""
         s = self.s
         actions = {"research": self.research, "researched": self.handoff, "draft": self.plan,
                    "plan_review": self.plan, "ready": self.start, "work": self.work,
@@ -517,9 +518,11 @@ class Engine:
         sealed = False
         while s["phase"] in actions:
             # A new brief waits for the user once. In a research-only run, every one does: the run keeps that
-            # scope, so a recovery or a clarification stops here too. In another run, one that needs no change
-            # does, before any plan call, if the run has built nothing. `resume` goes on.
-            if s["phase"] == "researched" and sealed and (s.get("research_only") or s.get("reuse") and untouched(s)):
+            # scope, so a recovery or a clarification stops here too, and so does the command that made the run
+            # when another command sealed the brief first. In another run, a brief that needs no change waits,
+            # before any plan call, if the run has built nothing. `resume` goes on.
+            if s["phase"] == "researched" and (s.get("research_only") and (sealed or not resumed)
+                                               or sealed and s.get("reuse") and untouched(s)):
                 return
             if s["phase"] in ("ready", "work", "code_review", "verify"):
                 self.check()
