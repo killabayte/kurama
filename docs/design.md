@@ -14,7 +14,7 @@ Hakke advances one foreground run across trusted Git worktrees. The [CLI](integr
 
 | Finding | Next action |
 | --- | --- |
-| Implementation defect | Keep approval. Repair the final result, repeat final review and check acceptance again. An unchanged result cannot advance. |
+| Implementation defect | Keep approval. Repair the final result, repeat final review and check acceptance again. An unchanged result cannot advance: the run pauses, and `resume --retry` runs the repair again. |
 | Plan defect | Put escaped observations in Background, then redraft, review and seek fresh approval. |
 | Research gap | Research again with the original turns and findings. Review and approve the replacement plan. |
 | Blocked | Resolve the cause and retry. |

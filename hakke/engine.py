@@ -205,7 +205,7 @@ class Engine:
                 self.check()
                 live = self.niten_status()
                 old = s["stage"]
-                if ((old == "final" and live["status"] == "complete")
+                if ((old == "final" and live["status"] == "complete" and not self.judged(live))
                         or (old != "final" and live["approved"] == int(old)
                             and live["status"] in ("implement", "final_review"))):
                     # The helper persisted the review just before our process exited.
@@ -219,6 +219,18 @@ class Engine:
                       last_rejection=s["reason"] if s["retry"] == "research" else None)
         else:
             raise Stop("No interrupted or blocked step to retry")
+
+    def judged(self, live=None):
+        """Niten's `complete` has the version and digest of Kagami's last verdict: Kagami has judged this result."""
+        seen = self.s.get("findings") or {}
+        if not all(seen.get(k) for k in ("version", "result_sha256")):
+            return False
+        live = live or self.niten_status()
+        return live["status"] == "complete" and all(live.get(k) == seen[k] for k in ("version", "result_sha256"))
+
+    def unchanged(self):
+        """The result that Kagami rejected is here again. It gets no second check: the repair runs again."""
+        self.wait("The verifier found a defect but no changed implementation was submitted.", "work")
 
     def model(self, role, fn, units=1):
         s = self.s
@@ -438,18 +450,21 @@ class Engine:
     def code_review(self):
         s = self.s
         scope = s["stage"]
+        if s["pending"] is None and scope == "final" and self.judged():
+            return self.unchanged()  # before a call is reserved, so that no receipt is missing
         def review():
             live = self.niten_status()
             if live["stage"] != scope:
                 raise Stop("Niten advanced outside Hakke")
             if scope == "final" and live["status"] == "complete":
-                raise Stop("The verifier found a defect but no changed implementation was submitted.")
+                raise Stop("Niten reports complete, and no final review is due.")
             evidence = s["evidence"] if scope == "final" else s["evidence"][-1:]
             return self.c.call("niten", "review", s["plan"], "--stage", scope, stdin=encode(evidence))
         row = self.model("niten.review."+scope, review)
         status = row["status"]
         if status == "complete" and scope == "final":
-            return self.step("verify", "Niten complete")
+            # A repair can restore the rejected files, and Niten can approve them once more.
+            return self.unchanged() if self.judged(row) else self.step("verify", "Niten complete")
         if status in ("ask_user", "needs_input"):
             return self.wait(row.get("last_feedback") or row.get("open_findings"), None)
         if status == "revise":
@@ -462,8 +477,11 @@ class Engine:
 
     def verify(self):
         s = self.s
-        if self.niten_status()["status"] != "complete":
+        live = self.niten_status()
+        if live["status"] != "complete":
             raise Stop("Niten no longer reports complete. Inspect changes before replanning.")
+        if s.get("verdict") == "IMPLEMENTATION_DEFECT" and self.judged(live):
+            return self.unchanged()  # also a state that an earlier release saved at this step
         cfg = s["models"]["kagami"]
         replay = s["pending"] is not None
         data = self.model("kagami", lambda:self.c.call("kagami", s["plan"], "--niten",
