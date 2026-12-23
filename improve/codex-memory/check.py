@@ -12,33 +12,38 @@ before the family moves to it. It is no part of `make test`.
 The three argument lists come from where they are written: the two helpers and the judge's command, in the clones
 next to this one or in `--family`. Five values that a run decides get stand-ins: the model, the reasoning effort, the
 sandbox mode `read-only`, the schema file and the output file. A helper that builds or passes its arguments in
-another way than the one that `written` knows stops the check before any turn.
+another way than the one that `written` knows, or that does anything with them before it starts Codex, stops the
+check before any turn.
 
 For each binary, each memory store and each list, one turn runs without the two switches (the control) and one with
 them. Every turn has a new Codex home in a temporary folder, with the memory feature on, one planted memory, one
 planted global instruction, one MCP server and web search. The provider is a stand-in on threads of this Python
 process, bound to 127.0.0.1; the MCP server is a process of its own. The check needs no account and neither reads nor
-writes your own Codex home. `--keep` keeps the homes, the requests as they arrived, the events and the removed parts.
+writes your own Codex home. `--keep` keeps the homes, the events, the removed parts and a text of each request: its
+method, target and headers and its decoded body, or why no body could be read. That text is no copy of the bytes.
 
 A comparison fails when
-- a turn does not complete, or a request cannot be read or did not arrive in full;
+- a turn does not complete, or a request of either turn cannot be read or did not arrive in full;
 - the control shows nothing to keep out or to keep: no planted memory in its turn, a thread not marked `enabled`,
-  no memory work that this check knows, which is a request marked `memory_consolidation` or a row in a memory
-  database, no planted instruction or no MCP server. Another request of the control is printed and proves nothing;
+  no memory work that this check knows, which is a request marked `memory_consolidation` or a row in the `jobs`
+  table of a memory database, no planted instruction or no MCP server. Another request of the control that can be
+  read is printed and proves nothing: it neither fails the comparison nor counts as memory work;
 - with the switches the planted memory is in a request (its target, its headers or its body, as sent and as decoded
-  JSON), the thread is not marked `disabled`, a memory database has a row, or a request arrives that is not the turn.
-  The same turn request sent again is counted and passes. No other traffic passes;
-- the two turn requests differ in anything but parts that hold the planted memory. They are compared as data, in
-  which `true` is not `1`, after replacing the run's folder and the provider's address wherever they stand, and the
-  ids and the start time of the turn in the places that `IDS` and `START` name;
+  JSON), the thread is not marked `disabled`, the `jobs` table of a memory database has a row, or a request arrives
+  that is not the turn. The same turn request sent again is counted and passes. No other traffic passes there;
+- the two turn requests differ, after the replacements below, in anything but parts that hold the planted memory.
+  They are compared as data, in which `true` is not `1`, after replacing the run's folder and the provider's address
+  wherever they stand, and the ids and the start time of the turn in the places that `IDS` and `START` name. Where
+  a whole message or list went with the switches, each item of each list in it must hold the planted memory;
 - the planted instruction, the MCP server or web search is lost with the switches;
 - the judge's check of the events gives no verdict, or accepts the control and not the other turn;
-- the home, a request or the newer store has a form that this check does not know.
-It exits 1 when a comparison fails or a binary cannot be asked.
+- the home, a memory database, an event or the newer store has a form that this check does not know.
+It exits 1 when a comparison fails or a binary cannot be asked. A failure of one comparison or binary ends neither
+the others nor the check.
 
-What it does not show. A removed part that holds the planted memory counts as memory text, whatever else it holds:
-the check prints its size and first line and keeps it in `removed.txt`, as compared, and somebody reads it once for
-each store of a new release. The memory databases are read once, after the turn: a row that came and went is not
+What it does not show. A removed text that holds the planted memory counts as memory text, whatever else that one
+text holds: the check prints its size and first line and keeps it in `removed.txt`, as compared, and somebody reads
+it once for each store of a new release. The memory databases are read once, after the turn: a row that came and went is not
 seen. Requests count until one second after Codex exits. One turn of one prompt is a sample, not every way in which a
 memory could reach a review. The provider is bound to 127.0.0.1, and nothing here stops a Codex binary from
 contacting another host: deny that from outside, as the compatibility page does on macOS. A Codex configuration that
@@ -75,6 +80,8 @@ REPLY = {"type": "object", "properties": {"feedback": {"type": "string"}}, "requ
          "additionalProperties": False}
 # Where each store keeps what Codex reads into a turn, under the home.
 STORES = {"v1": ("memories", None), "v2": ("memories_v2", "v2")}
+# The memory database of each store, as Codex 0.145.0, 0.167.0 and 0.180.0 name it. Another name is unknown.
+DATABASES = {"v1": r"memories_\d+\.sqlite", "v2": r"memories_v2_\d+\.sqlite"}
 GRACE = 1.0  # seconds after a turn in which a late request still counts
 # What a helper may write where a run decides the value, as `ast.unparse` gives it, and the stand-in of each.
 BINARY = r"'codex'|os\.getenv\('\w+', 'codex'\)"
@@ -221,19 +228,21 @@ def strings(value):
 
 def last_words(data):
     """The role and the text of the last input of a request, or nothing for data of another form."""
-    try:
-        last = data["input"][-1]
-        parts = last.get("content")
-    except (KeyError, IndexError, TypeError, AttributeError):
+    inputs = data.get("input") if isinstance(data, dict) else None
+    last = inputs[-1] if isinstance(inputs, list) and inputs else None
+    if not isinstance(last, dict):
         return None, ""
+    parts = last.get("content")
     return last.get("role"), (parts if isinstance(parts, str) else "".join(
-        part.get("text", "") for part in parts or [] if isinstance(part, dict))).strip()
+        part["text"] for part in (parts if isinstance(parts, list) else [])
+        if isinstance(part, dict) and isinstance(part.get("text"), str))).strip()
 
 
 def received(request, path):
-    """A request with its body as text and as data and with its kind, and a file of it as it arrived. The turn is a
-    POST to the responses whose last input is this check's prompt. Memory work is such a POST with the mark of
-    MEMORY_WORK. A request that is both counts as memory work. Everything else is unknown."""
+    """A request with its body as text and as data and with its kind, and a text file of it: the method, the target,
+    the headers and the decoded body, or why no body could be read. The turn is a POST to the responses whose last
+    input is this check's prompt. Memory work is such a POST with the mark of MEMORY_WORK. A request that is both
+    counts as memory work. A request without a readable body is unreadable. Everything else is unknown."""
     try:
         body, why = text(request), None
     except Unknown as cause:
@@ -264,8 +273,8 @@ def holds(request):
 def written(path):
     """The Codex arguments that a helper builds, read from its source. The helper must hold one list with `exec`,
     assign it to a name inside a function, and next pass that name as the first argument to one function of its own,
-    called nowhere else, which starts it with `subprocess.Popen` and does nothing else with it but pass it on or
-    read an item. A text of the list stays as it is. A value that a run decides must have the form in SLOTS and gets
+    called nowhere else, which starts it with `subprocess.Popen`, does not name it before that, and afterwards only
+    passes it on or reads an item. A text of the list stays as it is. A value that a run decides must have the form in SLOTS and gets
     its stand-in. Anything else is unknown, and the check does not go on."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     nodes = list(ast.walk(tree))
@@ -297,7 +306,10 @@ def written(path):
     plain |= {id(node.value) for node in inside if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load)}
     started = [node for node in inside if isinstance(node, ast.Call) and ast.unparse(node.func) == "subprocess.Popen"
                and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id == taken]
-    if len(started) != 1 or any(isinstance(node, ast.Name) and node.id == taken and id(node) not in plain
+    # Before Codex starts, any use could change the list: a call that takes it as much as a method of its own.
+    begun = [(node.args[0].lineno, node.args[0].col_offset) for node in started]
+    if len(started) != 1 or any(isinstance(node, ast.Name) and node.id == taken
+                                and (id(node) not in plain or (node.lineno, node.col_offset) < begun[0])
                                 for node in inside):
         raise Unknown(f"{path}: `{runners[0].name}` does not start its first argument, as it got it, with "
                       "`subprocess.Popen`")
@@ -339,7 +351,8 @@ def without(argv, name):
 
 
 def recorded(home):
-    """How the home marks its threads for memory generation, and the rows of each memory database, read once."""
+    """How the home marks its threads for memory generation, and the rows in the `jobs` table of each memory
+    database, read once. A memory database with a name of neither store is unknown."""
     states = sorted(home.glob("state_*.sqlite"))
     if not states:
         raise Unknown("the Codex home has no state database (state_*.sqlite)")
@@ -352,6 +365,8 @@ def recorded(home):
                         raise Unknown(f"{path.name} has no `memory_mode` for its threads")
                     modes += [row[0] for row in db.execute("select memory_mode from threads")]
                     continue
+                if not any(re.fullmatch(form, path.name) for form in DATABASES.values()):
+                    raise Unknown(f"{path.name} is a memory database of a store that this check does not know")
                 tables = sorted(row[0] for row in db.execute("select name from sqlite_master where type = 'table'"))
                 if "jobs" not in tables:
                     raise Unknown(f"{path.name} has no table `jobs` (it has {', '.join(tables) or 'none'})")
@@ -413,6 +428,8 @@ args = [{json.dumps(str(HERE.with_name("tool_server.py")))}]
                 events.append(json.loads(line))
             except ValueError:
                 raise Unknown(f"an event of the turn is no JSON: {line[:80]}") from None
+            if not isinstance(events[-1].get("item") or {}, dict):
+                raise Unknown(f"an event of the turn has a form that this check does not know: {line[:80]}")
     modes, jobs = recorded(home)
     return {"exit": done.returncode, "completed": any(event.get("type") == "turn.completed" for event in events),
             "said": events, "requests": asked, "modes": modes, "jobs": jobs, "events": work / "events.jsonl",
@@ -504,15 +521,27 @@ def texts(value):
             for found in (texts(item) if key == "text" or not isinstance(item, str) else [])]
 
 
+def strangers(value):
+    """The items of the lists in a removed piece that do not hold the planted memory. An item of a list can go on
+    its own, so each must hold it. A text is one piece, whatever else it says."""
+    if isinstance(value, dict):
+        return [found for item in value.values() for found in strangers(item)]
+    if isinstance(value, list):
+        return [found for item in value
+                for found in (strangers(item) if any(MEMORY in each for each in strings(item)) else [item])]
+    return []
+
+
 def declared(data):
     """The tool declarations of a turn request: its own list and the list of each input."""
-    lists = [data.get("tools"), *(item.get("tools") for item in data.get("input") or [] if isinstance(item, dict))]
+    inputs = data.get("input") if isinstance(data.get("input"), list) else []
+    lists = [data.get("tools"), *(item.get("tools") for item in inputs if isinstance(item, dict))]
     return [tool for found in lists if isinstance(found, list) for tool in found if isinstance(tool, dict)]
 
 
 def parts(data, roles, last=True):
     """The texts of the inputs with one of these roles."""
-    return [part["text"] for item in (data.get("input") or [])[:None if last else -1]
+    return [part["text"] for item in (data.get("input") if isinstance(data.get("input"), list) else [])[:None if last else -1]
             if isinstance(item, dict) and item.get("role") in roles and isinstance(item.get("content"), list)
             for part in item["content"] if isinstance(part, dict) and isinstance(part.get("text"), str)]
 
@@ -521,8 +550,9 @@ def exposure(data):
     """How a turn request offers the planted MCP server: as a namespace that declares its tool, or as a line in the
     developer's list of deferred namespaces. A mention anywhere else is no offer."""
     for tool in declared(data):
+        inner = tool.get("tools") if isinstance(tool.get("tools"), list) else []
         if tool.get("type") == "namespace" and tool.get("name") == f"mcp__{SERVER}" and any(
-                isinstance(inner, dict) and inner.get("name") == TOOL for inner in tool.get("tools") or []):
+                isinstance(each, dict) and each.get("name") == TOOL for each in inner):
             return "a tool"
     for part in parts(data, ("developer",)):
         listed = re.fullmatch(r"<tools>\nDeferred tool namespaces:\n(.*)</tools>\s*", part, re.S)
@@ -552,6 +582,14 @@ def rows(run):
     return ", ".join(f"{count} in {name}" for name, count in run["jobs"].items()) or "no memory database"
 
 
+def counted(run):
+    """A run's requests by kind, and each that this check does not know by its method and target."""
+    kinds = [request["kind"] for request in run["requests"]]
+    unknown = [f"{request['method']} {request['path']}" for request in run["requests"] if request["kind"] == "unknown"]
+    return (f"{len(kinds)} requests ({kinds.count('turn')} of the turn, {kinds.count('memory')} of memory work, "
+            f"{len(unknown)} that this check does not know{': ' + ', '.join(unknown) if unknown else ''})")
+
+
 def show(value):
     return "nothing" if value is NOTHING else json.dumps(value)[:160]
 
@@ -561,12 +599,8 @@ def compare(control, switched, events_check):
     failed, notes, left = [], [], {}
     arms = (("the control", control), ("the turn with the switches", switched))
     for name, run in arms:
-        kinds = [request["kind"] for request in run["requests"]]
         run["turns"] = [request for request in run["requests"] if request["kind"] == "turn"]
-        unknown = [f"{request['method']} {request['path']}" for request in run["requests"] if request["kind"] == "unknown"]
-        notes.append(f"{name}: {len(kinds)} requests ({kinds.count('turn')} of the turn, {kinds.count('memory')} of "
-                     f"memory work, {len(unknown)} that this check does not know{': ' + ', '.join(unknown) if unknown else ''}); "
-                     f"the planted memory in {sum(map(holds, run['requests']))}; "
+        notes.append(f"{name}: {counted(run)}; the planted memory in {sum(map(holds, run['requests']))}; "
                      f"threads {', '.join(map(str, run['modes'])) or 'none'}; "
                      f"rows in the memory databases after the turn: {rows(run)}")
         failed += [f"{name}: {request['why']}" for request in run["requests"] if request["kind"] == "unreadable"]
@@ -612,12 +646,17 @@ def compare(control, switched, events_check):
         if len({canon(normal(run, request, {})) for request in run["turns"]}) > 1:
             failed.append(f"{name}: its {len(run['turns'])} requests of the turn differ from each other")
     # A part that only the control has and that holds the planted memory is memory text. The check cannot tell what
-    # else such a part holds, so it prints where the part begins and keeps all of it for reading.
+    # else one text holds, so it prints where the part begins and keeps all of it for reading. A message or a list
+    # that went whole is no single text: each item of its lists could have stayed, so each must hold the memory.
     removed, others = [], 0
     for where, more, less in differences(*(normal(run, run["turns"][0], left) for _, run in arms)):
         gone = more is not NOTHING and (less is NOTHING or isinstance(more, str) and less == "")
         if gone and any(MEMORY in found for found in strings(more)):
             removed.append((where, more))
+            beside = strangers(more)
+            if beside:
+                failed.append(f"{where} went with the switches with {len(beside)} items that hold no planted memory: "
+                              + "; ".join(map(show, beside)))
         else:
             others += 1
             failed.append(f"the requests differ at {where}: the control has {show(more)}, the other has {show(less)}")
@@ -656,10 +695,10 @@ def compare(control, switched, events_check):
 
 def newer_store(control, earlier):
     """Whether the control of a turn that asked for the newer store shows that store, by a database of its own. Only
-    a control that completed can say that a release has none, and only by the fallback that is known: a database of
-    the first store, and the memory planted in the newer folder in no request. `earlier` is what an earlier list of
-    the same binary showed; another answer now is a fault."""
-    newer = sorted(name for name in control["jobs"] if name.startswith("memories_v2"))
+    a control that completed, with every request read, can say that a release has none, and only by the fallback
+    that is known: a database of the first store, and the memory planted in the newer folder in no request.
+    `earlier` is what an earlier list of the same binary showed; another answer now is a fault."""
+    newer = sorted(name for name in control["jobs"] if re.fullmatch(DATABASES["v2"], name))
     if newer:
         if earlier is False:
             raise Unknown(f"this turn left {', '.join(newer)}, and an earlier list of this binary showed no newer store")
@@ -669,7 +708,11 @@ def newer_store(control, earlier):
                       "has the newer store")
     if earlier:
         raise Unknown("no database of the newer store (memories_v2*.sqlite), and an earlier list of this binary showed one")
-    if not control["jobs"] or any(map(holds, control["requests"])):
+    unread = [request["why"] for request in control["requests"] if request["kind"] == "unreadable"]
+    if unread:
+        raise Unknown(f"the control: {unread[0]}, so nothing tells whether the memory of the newer folder stayed out")
+    first = [name for name in control["jobs"] if re.fullmatch(DATABASES["v1"], name)]
+    if not first or any(map(holds, control["requests"])):
         raise Unknown("no database of the newer store (memories_v2*.sqlite), and not the known fallback to the first "
                       f"store either: {rows(control)}; the memory planted in the newer folder is in "
                       f"{sum(map(holds, control['requests']))} requests")
@@ -685,10 +728,12 @@ def lists(family):
 
 
 def named(asked, home):
-    """The binary that the caller named, and its version. A path stays that path; only a bare name is looked up."""
-    binary = os.path.abspath(asked) if os.sep in asked or os.altsep and os.altsep in asked else shutil.which(asked)
+    """The binary that the caller named, as an absolute path, and its version. A path stays that path; only a bare
+    name is looked up."""
+    binary = asked if os.sep in asked or os.altsep and os.altsep in asked else shutil.which(asked)
     if not binary:
         raise Unknown(f"no `{asked}` on PATH")
+    binary = os.path.abspath(binary)  # each turn runs in a folder of its own, where a relative path leads elsewhere
     said = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=60,
                           env={"HOME": str(home), "CODEX_HOME": str(home), "PATH": os.environ.get("PATH", "")})
     if said.returncode or not said.stdout.strip():
@@ -700,7 +745,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("codex", nargs="+", help="a Codex binary to ask: a path, or a name on PATH")
     parser.add_argument("--family", type=Path, default=HERE.parents[3], help="the folder with the shogun and niten clones")
-    parser.add_argument("--keep", type=Path, help="keep every run's home, requests and events in this new folder")
+    parser.add_argument("--keep", type=Path, help="keep every run's home, its events and a text of each request in this new folder")
     args = parser.parse_args()
     try:
         asked = lists(args.family.expanduser().resolve())
@@ -729,14 +774,19 @@ def main():
                         if store != "v1":
                             shown = newer_store(control, shown)
                             if not shown:
-                                print(f"{head}: no such store in this release\n  the control completed and left "
-                                      f"{', '.join(control['jobs'])} and no memories_v2*.sqlite, and the memory "
-                                      "planted in the newer folder is in no request")
+                                print(f"{head}: no such store in this release\n  the control completed with "
+                                      f"{counted(control)}, left {', '.join(control['jobs'])} and no "
+                                      "memories_v2*.sqlite, and the memory planted in the newer folder is in no "
+                                      "request")
                                 continue
                         failed, notes = compare(control, turn(binary, argv, cwd, store, base / f"{label}-switches"),
                                                 events_check)
                     except TROUBLE as cause:
                         failed, notes = [str(cause) or type(cause).__name__], []
+                    except (TypeError, AttributeError, LookupError) as cause:
+                        # Data of a form that no part of the check expected. The next comparison still runs.
+                        failed, notes = [f"a request, an event or the home has a form that this check does not know "
+                                         f"({type(cause).__name__}: {cause})"], []
                     wrong += bool(failed)
                     print(f"{head}: {'FAILED' if failed else 'ok'}")
                     for line in [*(f"FAILED: {reason}" for reason in failed), *notes]:

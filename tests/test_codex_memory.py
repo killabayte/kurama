@@ -84,7 +84,8 @@ home = Path(os.environ["CODEX_HOME"])
 config = (home / "config.toml").read_text()
 base = re.search(r'base_url = "(.+?)"', config)[1]
 judge = "--output-schema" not in args
-asked = 'version = "v2"' in config and FAULT != "one store"
+wanted = 'version = "v2"' in config
+asked = wanted and FAULT not in ("one store", "one store, half a body", "another store")
 newer = asked and FAULT not in ("renames the store", "fails early") and not (FAULT == "forgets the store" and judge)
 pairs = set(zip(args, args[1:]))
 # The stand-in's own rule, no finding: the feature switch stops the reading and the memory work, and the setting
@@ -105,6 +106,8 @@ def databases():
     if FAULT == "bad state":
         (home / "state_5.sqlite").write_text("no database")
     names = ["memories_1.sqlite", *(["memories_v2_1.sqlite"] if newer else [])]
+    if FAULT == "another store" and wanted:
+        names = ["memories_v3_1.sqlite"]
     for name in names:
         db = sqlite3.connect(home / name)
         db.execute("create table " + ("tasks" if FAULT == "no jobs table" else "jobs") + " (kind text)")
@@ -128,8 +131,15 @@ content = [{"type": "input_text", "text": "<permissions instructions>\\nRead onl
            {"type": "input_text", "text": f"You work in {os.getcwd()} and answer to {base}."}]
 if FAULT == "drops a neighbour" and off:
     del content[0]
+own = []
 if reads:
-    content.insert(0, {"type": "input_text", "text": "## Memory\\n" + (folder / "memory_summary.md").read_text()})
+    memory = {"type": "input_text", "text": "## Memory\\n" + (folder / "memory_summary.md").read_text()}
+    if FAULT.startswith("a message"):
+        own = [{"type": "message", "role": "developer", "id": "msg_" + str(uuid.uuid4()), "content": [memory] + (
+            [{"type": "input_text", "text": "Preserve the review's read-only restrictions."}]
+            if FAULT == "a message with a neighbour" else [])}]
+    else:
+        content.insert(0, memory)
 tools = [{"type": "function", "name": "exec_command", "strict": False},
          {"type": "web_search", "external_web_access": True}]
 if FAULT == "search off" and off:
@@ -155,7 +165,7 @@ if FAULT in ("drops the rule", "moves the rule") and off:
 turn = {"model": "a-model", "instructions": "You are Codex. Keep to plan 01a2a3bf-ec31-7a00-b4be-000000000001.",
         "tools": tools, "store": False, "include": ["web_search_call.results"], "max_output_tokens": 1798043500000,
         "prompt_cache_key": run, "client_metadata": metadata,
-        "input": [{"type": "message", "role": "developer", "id": "msg_" + str(uuid.uuid4()), "content": content},
+        "input": [*own, {"type": "message", "role": "developer", "id": "msg_" + str(uuid.uuid4()), "content": content},
                   {"type": "message", "role": "user", "id": "msg_" + str(uuid.uuid4()), "content": context},
                   {"type": "message", "role": "user", "id": "msg_" + str(uuid.uuid4()),
                    "content": [{"type": "input_text", "text": prompt}]}]}
@@ -168,6 +178,8 @@ if off:
         turn["max_output_tokens"] += 1
     if FAULT == "changes an id":
         turn["instructions"] = turn["instructions"].replace("1.", "2.")
+    if FAULT == "null text":
+        turn["input"][-1]["content"].append({"type": "input_text", "text": None})
 raw = json.dumps(turn).replace("PLANTED-MEMORY", "PLANTED\\\\u002dMEMORY") if FAULT == "escapes" and off else None
 for _ in range(2 if FAULT == "repeats" else 1):
     post(turn, raw)
@@ -183,14 +195,14 @@ if off:
         urllib.request.urlopen(base + "/models?client_version=9.9.9").read()
     if FAULT == "puts":
         urllib.request.urlopen(urllib.request.Request(base + "/responses/1", data=b"{}", method="PUT")).read()
-    if FAULT in ("half a body", "no http"):
-        host, port = re.search(r"//(.+?):(\\d+)/", base).groups()
-        with socket.create_connection((host, int(port))) as link:
-            link.sendall(b"POST /v1/responses HTTP/1.1\\r\\nContent-Length: 50\\r\\n\\r\\n{\\"inp"
-                         if FAULT == "half a body" else b"hello\\r\\n\\r\\n")
-            link.shutdown(socket.SHUT_WR)
-            while link.recv(4096):  # until the provider has seen the end
-                pass
+if off and FAULT in ("half a body", "no http") or wanted and feature and FAULT == "one store, half a body":
+    host, port = re.search(r"//(.+?):(\\d+)/", base).groups()
+    with socket.create_connection((host, int(port))) as link:
+        link.sendall(b"hello\\r\\n\\r\\n" if FAULT == "no http" else
+                     b"POST /v1/responses HTTP/1.1\\r\\nContent-Length: 50\\r\\n\\r\\n{\\"inp")
+        link.shutdown(socket.SHUT_WR)
+        while link.recv(4096):  # until the provider has seen the end
+            pass
 databases()
 print(json.dumps({"type": "thread.started"}))
 if FAULT == "fails" and off:
@@ -199,6 +211,8 @@ if FAULT == "errors" and off:
     print(json.dumps({"type": "item.completed", "item": {"type": "error", "message": "A tool did not start."}}))
 if FAULT == "bad event" and off:
     print("{no event")
+if FAULT == "bad item" and off:
+    print(json.dumps({"type": "item.completed", "item": "error"}))
 print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}}))
 print(json.dumps({"type": "turn.completed"}))
 '''
@@ -233,6 +247,13 @@ FAULTS = {
                         "the other has 1798043500001",
     "changes an id": 'the requests differ at request.instructions: the control has "1", the other has "2"',
     "changes a type": "the requests differ at request.store: the control has false, the other has 0",
+    # The whole message goes with the memory. Its second part holds none and could have stayed.
+    "a message with a neighbour": 'request.input[0] went with the switches with 1 items that hold no planted memory: '
+                                  '{"type": "input_text", "text": "Preserve the review\'s read-only restrictions."}',
+    # Valid JSON in a form that the check does not expect: a text that is `null`, an item that is a text.
+    "null text": 'the requests differ at request.input[2].content[1] of the other: the control has nothing, the other '
+                 'has {"type": "input_text", "text": null}',
+    "bad item": 'an event of the turn has a form that this check does not know: {"type": "item.completed", "item": "error"}',
     "fails": "the turn with the switches did not complete (exit 1",
     "bad event": "an event of the turn is no JSON: {no event",
     # In the control: nothing to keep out, or no memory work to stop. An arbitrary request is no memory work.
@@ -341,7 +362,9 @@ class CodexMemoryCheck(unittest.TestCase):
     def test_forms_that_differ_between_releases_pass(self):
         for fault, note in (("deferred", "the MCP server: a deferred namespace in both"),
                             ("repeats", "the control: 3 requests (2 of the turn, 1 of memory work"),
-                            ("gzip", "removed with the switches: 1 parts that hold the planted memory")):
+                            ("gzip", "removed with the switches: 1 parts that hold the planted memory"),
+                            # A message that holds the memory alone goes whole.
+                            ("a message of its own", "removed with the switches: 1 parts that hold the planted memory")):
             with self.subTest(fault):
                 failed, notes = self.compare(fault, store="v2")
                 self.assertEqual(failed, [])
@@ -351,8 +374,9 @@ class CodexMemoryCheck(unittest.TestCase):
         # A release that ignores the key reads the first store's folder, which holds nothing here.
         code, out = self.main(self.codex("one store"), "--family", self.family)
         self.assertEqual((code, out.count(": ok\n"), out.count(": no such store in this release\n")), (0, 3, 3), out)
-        self.assertIn("  the control completed and left memories_1.sqlite and no memories_v2*.sqlite, and the memory "
-                      "planted in the newer folder is in no request\n", out)
+        self.assertIn("  the control completed with 2 requests (1 of the turn, 1 of memory work, 0 that this check "
+                      "does not know), left memories_1.sqlite and no memories_v2*.sqlite, and the memory planted in "
+                      "the newer folder is in no request\n", out)
         for fault, count, reason in (
                 # A control that fails leaves a readable home without the newer database. That is no answer.
                 ("fails early", 3, "the control did not complete (exit 1), so nothing tells whether this release has "
@@ -361,6 +385,11 @@ class CodexMemoryCheck(unittest.TestCase):
                 ("renames the store", 3, "no database of the newer store (memories_v2*.sqlite), and not the known "
                                          "fallback to the first store either: 1 in memories_1.sqlite; the memory "
                                          "planted in the newer folder is in 1 requests"),
+                # The fallback but for one more request of the control, whose body never came in full.
+                ("one store, half a body", 3, "the control: the body of a POST /v1/responses did not arrive in full, "
+                                              "so nothing tells whether the memory of the newer folder stayed out"),
+                # No memory of the newer folder in a request, and a database of neither store.
+                ("another store", 3, "memories_v3_1.sqlite is a memory database of a store that this check does not know"),
                 # Two lists show the store and the third does not.
                 ("forgets the store", 1, "no database of the newer store (memories_v2*.sqlite), and an earlier list "
                                          "of this binary showed one")):
@@ -371,6 +400,12 @@ class CodexMemoryCheck(unittest.TestCase):
         earlier = {"jobs": {"memories_v2_1.sqlite": 0}}
         with self.assertRaisesRegex(check.Unknown, "an earlier list of this binary showed no newer store"):
             check.newer_store(earlier, False)
+        # A database is the first store's by its name, not by being the only one.
+        turn = {"kind": "turn", "path": "/v1/responses", "headers": [], "text": "", "data": None}
+        done = {"exit": 0, "completed": True, "requests": [turn]}
+        self.assertIs(check.newer_store({**done, "jobs": {"memories_1.sqlite": 1}}, None), False)
+        with self.assertRaisesRegex(check.Unknown, "not the known fallback to the first store either: 1 in memories_x.sqlite"):
+            check.newer_store({**done, "jobs": {"memories_x.sqlite": 1}}, None)
 
     def test_the_judge_needs_a_verdict_that_does_not_get_worse(self):
         # The stand-in adds an error item to the events of the turn with the switches.
@@ -392,6 +427,16 @@ class CodexMemoryCheck(unittest.TestCase):
         # One binary that fails does not hide the next, and the exit code says that something failed.
         code, out = self.main(self.codex("reads"), self.codex(), "--family", self.family)
         self.assertEqual((code, out.count(": FAILED\n"), out.count(": ok\n")), (1, 6, 6), out)
+        # Nor does one whose requests or events are JSON of a form that the check does not expect.
+        code, out = self.main(self.codex("null text"), self.codex("bad item"), self.codex(), "--family", self.family)
+        self.assertEqual((code, out.count(": FAILED\n"), out.count(": ok\n")), (1, 12, 6), out)
+        self.assertEqual((out.count("  FAILED: " + FAULTS["null text"]), out.count("  FAILED: " + FAULTS["bad item"])), (6, 6), out)
+        # A form that no part of the check foresaw fails its comparison by name, and the next one still runs.
+        with patch.object(check, "instructed", side_effect=TypeError("no form")):
+            code, out = self.main(self.codex(), "--family", self.family)
+        self.assertEqual((code, out.count(": FAILED\n")), (1, 6), out)
+        self.assertEqual(out.count("  FAILED: a request, an event or the home has a form that this check does not know "
+                                   "(TypeError: no form)\n"), 6, out)
         missing = self.root / "no codex here"
         code, out = self.main(missing, self.codex("no version"), self.codex(), "--family", self.family)
         self.assertEqual((code, out.count(": FAILED\n"), out.count(": ok\n")), (1, 2, 6), out)
@@ -406,6 +451,9 @@ class CodexMemoryCheck(unittest.TestCase):
             code, out = self.main("codex", "nocodex", "--family", self.family)
         self.assertEqual((code, out.count(": FAILED\n"), out.count(": ok\n")), (1, 7, 0), out)
         self.assertIn("nocodex: FAILED\n  FAILED: no `nocodex` on PATH\n", out)
+        # A name that PATH finds through a relative folder is the file of the folder where the check began.
+        with patch.dict(os.environ, {"PATH": f".{os.pathsep}{os.environ['PATH']}"}):
+            self.assertEqual(self.main("codex", "--family", self.family)[0], 0)
 
     def test_the_lists_come_from_the_sources_or_nothing_runs(self):
         found = check.lists(self.family)
@@ -437,6 +485,9 @@ class CodexMemoryCheck(unittest.TestCase):
                 # Another call of the function that starts Codex, with arguments that this check never read.
                 (self.sources(shogun=SHOGUN + "\n\ndef consult(other):\n    stream_events(other, '', None)\n"),
                  "does not pass its Codex arguments, as it built them, to one function of its own"),
+                # The function that starts Codex hands the list to another function first, which can change it.
+                (self.sources(shogun=SHOGUN.replace(starts, "    apply_reviewer_overrides(argv)\n" + starts)),
+                 "`stream_events` does not start its first argument, as it got it, with `subprocess.Popen`"),
                 # The function that starts Codex changes what it got, or starts something else.
                 (self.sources(shogun=SHOGUN.replace(starts, '    argv.extend(["--enable", "memories"])\n' + starts)),
                  "`stream_events` does not start its first argument, as it got it, with `subprocess.Popen`"),
@@ -458,6 +509,18 @@ class CodexMemoryCheck(unittest.TestCase):
         nothing = check.NOTHING
         self.assertEqual(check.differences({"a": [1, {"b": "first MEMORY last"}]}, {"a": [1, {"b": "first last"}], "c": 2}),
                          [("request.a[1].b", "MEMORY ", ""), ("request.c", nothing, 2)])
+        # In a piece that went whole, each item of a list must hold the memory. One text is one piece.
+        mixed = {"role": "developer", "content": [{"text": f"## Memory\n{check.MEMORY} and words of the user"}, {"text": "other"}]}
+        self.assertEqual(check.strangers(mixed), [{"text": "other"}])
+        self.assertEqual(check.strangers({**mixed, "content": mixed["content"][:1]}), [])
+        self.assertEqual(check.strangers([[check.MEMORY, "x"], {"tools": [1]}]), ["x", {"tools": [1]}])
+        # The last input of data in another form has no words, and a text that is no text adds none.
+        for data, words in (({"input": [{"role": "user", "content": [{"text": None}, {"text": " a "}, 5]}]}, ("user", "a")),
+                            ({"input": [{"role": "user", "content": 7}]}, ("user", "")), ({"input": 5}, (None, "")),
+                            ({"input": ["text"]}, (None, "")), ({"input": []}, (None, "")), ([1], (None, "")),
+                            ({"input": {"content": "a"}}, (None, ""))):
+            self.assertEqual(check.last_words(data), words, data)
+        self.assertEqual(check.exposure({"tools": [{"type": "namespace", "name": "mcp__planted", "tools": 5}], "input": 5}), None)
         # Each item that one side lacks is a place of its own, and a value of another JSON type is another value.
         self.assertEqual(check.differences(["a", "m", "n", "z"], ["a", "z"]),
                          [("request[1]", "m", nothing), ("request[2]", "n", nothing)])
