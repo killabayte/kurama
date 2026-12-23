@@ -124,7 +124,7 @@ test "$(cat logs/broken.exit)" = 1 && grep -q '^FAIL: test_all ' logs/broken \
 
 The check runs the seven heads against each other. It does not look at the commit that each consumer's CI pins: `family.py check` tests only that a pin is an ancestor of its producer's head, so `complete: true` says nothing about how far a pin is behind. At each release of the set, after `PASS` and in the same directory, add this review to the release issue.
 
-1. List every pin and its distance from the set.
+1. List every pin and its distance from the set. The block needs a set whose Kurama holds commit `9200c7c`: in an earlier one `family.pins()` returns the pins alone, and the block fails.
 
 ```sh
 with-omokage/bin/python - <<'PY' > pins
@@ -145,8 +145,8 @@ for consumer in "kurama shogun niten shinobi kagami tengu omokage".split():
 PY
 ```
 
-2. Record a decision for each pin that is behind: move it to the commit of the set, or keep it, with the reason. The owner approves the decisions. An approved pin moves after the set is frozen, in a pull request of its own for each consumer, never in the release itself.
-3. Record the actions that the workflows use, and each deprecation that a CI run of the set annotates.
+2. Record a decision for each pin that is behind: move it to the commit of the set, or keep it, with the reason. A distance of `unknown` means that Git could not count from the pin in the producer's checkout: find the cause before you decide. The owner approves the decisions. An approved pin moves after the set is frozen, in a pull request of its own for each consumer, never in the release itself.
+3. Record each action and version that the workflows use. For each JavaScript action, record the Node.js runtime that its `action.yml` declares in `runs.using`. Record each deprecation that CI annotates and any different runtime that the runner reports using. Where the run does not identify the runtime it used, say so.
 
 ```sh
 grep -ho 'uses: [^ ]*' family/*/.github/workflows/*.y*ml | sort | uniq -c
