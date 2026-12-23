@@ -137,7 +137,7 @@ def packets(files):
     return [rows[name] for name in sorted(rows)]
 
 
-def create(repos, family, config, turns, limit, repairs, local, memory=()):
+def create(repos, family, config, turns, limit, repairs, local, memory=(), research_only=False):
     validate(config)
     if any(Path(p).is_relative_to(r) for r in repos for p in [home()]+[row["path"] for row in memory]):
         raise Stop("Choose KURAMA_HOME and memory packets outside all target repositories")
@@ -151,7 +151,7 @@ def create(repos, family, config, turns, limit, repairs, local, memory=()):
     state = dict(schema=1, id=run_id, repos=repos, family=str(family), models=config,
                  turns=turns, created=now(), phase="research", local=local,
                  max_calls=limit, max_repairs=repairs, repairs=0, calls=[], events=[],
-                 handoffs=[], approval=None, plan=None, findings=None, pending=None)
+                 handoffs=[], approval=None, plan=None, findings=None, pending=None, research_only=research_only)
     if memory:
         # Pins and the operator's file path only. The fact values stay in that file.
         state["memory"] = [{k:v for k, v in row.items() if k != "payload"} for row in memory]

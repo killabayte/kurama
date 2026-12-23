@@ -705,6 +705,22 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(json.loads((Path(research)/"run.json").read_text())["effort"], "high")
         self.assertEqual(self.cli("resume", row["id"])["phase"], "awaiting_approval")
 
+    def test_research_only_recovery(self):
+        """A research-only run keeps its scope. After an interrupted call and after a clarification it stops at the
+        brief. `resume` from the brief plans, and from then on the run plans like any other."""
+        self.env["BREAK_RESEARCH"]="1"
+        self.cli("research", task="Enable readiness in staging", code=2)
+        run=self.cli("list")[0]["id"]
+        del self.env["BREAK_RESEARCH"]
+        row=self.cli("resume", run, "--retry")
+        self.assertEqual([row["phase"], self.events()], ["researched", ["shinobi"]*2])
+        row=self.cli("clarify", run, task="Only the staging file.")
+        self.assertEqual([row["phase"], self.events()], ["researched", ["shinobi"]*3])
+        self.assertEqual(self.cli("resume", run)["phase"], "awaiting_approval")
+        self.assertEqual(self.events()[3:], ["shogun", "review-plan"])
+        row=self.cli("clarify", run, task="Keep production as it is.")
+        self.assertEqual([row["phase"], self.events()[5:]], ["awaiting_approval", ["shinobi", "shogun", "review-plan"]])
+
     def test_no_exa(self):
         self.env["NO_EXA"]="1"
         self.assertIn("exa@", self.cli("run", task="Research", code=2))

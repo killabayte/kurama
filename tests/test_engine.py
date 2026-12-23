@@ -307,9 +307,10 @@ class Protocol(unittest.TestCase):
 
         def run(client, folder=None):
             path, state = load(self.repo, (folder or self.folder).name)
+            state["research_only"] = True  # the client below has no planner
             engine = Engine(path, state, client)
             try:
-                engine.drive(until_research=True)
+                engine.drive()
             except Stop as exc:
                 return engine, str(exc)
             return engine, None
@@ -333,7 +334,7 @@ class Protocol(unittest.TestCase):
                          ["dies", "research", 1, True])
         engine = Engine(*load(self.repo, folder.name), client)
         engine.retry()
-        engine.drive(until_research=True)
+        engine.drive()
         s = load(self.repo, folder.name)[1]
         self.assertEqual([client.asked, s["phase"], s["retry"], len(s["calls"]), s["repairs"]],
                          [3, "needs_input", "research", 3, 1])

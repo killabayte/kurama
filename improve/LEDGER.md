@@ -316,3 +316,17 @@ Change: Hakke compares Niten's `version` and `result_sha256` with those of Kagam
 Proof: `test_unchanged_repair`, `test_restored_repair` and `test_judged_result` fail with the engine of 2b026c6 and pass now. All 90 tests pass with the seven clones, none skipped.
 
 Limits: simulated clients only. A repair that changes a file and fails the same criterion goes to Kagami again, within the repair limit. A new check that the user asks for with `verify ID` on a finished run, and a retry after a blocked check, still go to Kagami.
+
+## A research-only run keeps its scope · 2026-12-23 (candidate)
+
+Base d865b3f, outside a cycle. Issue #52, from the review of the seven projects on 2026-12-23.
+
+Question: does a run that was started with `research` still stop at the brief after a recovery or a clarification?
+
+Cause: the stop after the brief was an argument of the first command, and the run did not keep it. Every later command drove the run like `run`. With the simulated clients, an interrupted `research` followed by `resume --retry` reserved 4 calls and ended `awaiting_approval`, and so did `clarify` after a finished brief.
+
+Change: a new run records `research_only` in its state. The run loop stops at each brief that a research-only run seals in the current command, whatever the command is. `resume ID` from a brief plans as before, and the handoff to Shogun ends the scope: from then on a clarification goes to approval like in any other run.
+
+Proof: `test_research_only_recovery` fails with the engine of d865b3f and passes now. It interrupts the research, resumes with `--retry`, clarifies, resumes from the brief and clarifies once more. `test_research_only` still shows that `resume ID` plans. All 91 tests pass with the seven clones, none skipped.
+
+Limits: simulated clients only. A research-only run that an earlier release saved has no such record: its recovery plans, as before.
