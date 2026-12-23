@@ -157,13 +157,16 @@ grep -ho 'uses: [^ ]*' family/*/.github/workflows/*.y*ml | sort | uniq -c
 ```
 
 4. Record the lowest Python version on which the seven suites ran for this release, and the version that CI runs. Every README promises a lowest version, and CI tests one version only, so the promise holds as far as this record goes.
-5. Ask the Codex CLI of the release whether the two memory switches still work, and record the printed lines with its version. Shogun's reviewer, Niten's reviewer and the blind judge of Shogun's improvement cycle pass `--disable memories` and `-c memories.generate_memories=false`. Their tests hold the arguments, and only the CLI can say what the arguments do. Name the real `codex`, not a trap of step 2:
+5. Ask the Codex CLI of the release whether the two memory switches still work, and record the printed lines with its version. Shogun's reviewer, Niten's reviewer and the blind judge of Shogun's improvement cycle pass `--disable memories` and `-c memories.generate_memories=false`. Shogun's and Niten's tests assert the switches of the two reviewers, and no test of Shogun's holds the judge's command. What the arguments do, only the CLI can say. The first command needs no Codex: it holds the three argument lists of the set against the copies in the check's own test, and it must run one test and end in `OK`. That test exists only with the variable, because Kurama's CI pins siblings from before the switches. The second command asks the CLI. Name the real `codex`, not a trap of step 2:
 
 ```sh
-python3 family/kurama/improve/codex-memory/check.py /path/to/codex --family family
+(cd family/kurama && TEST_CODEX_SOURCES="$W/family" python3 -m unittest tests.test_codex_memory.CodexMemoryCheck.test_the_real_sources)
+$net python3 family/kurama/improve/codex-memory/check.py /path/to/codex --family family --keep codex-memory
 ```
 
-Every comparison must end in `ok`; a line that says that a release has no newer memory store is no failure. The check runs each turn in a Codex home of its own against a stand-in provider on this machine. It needs no account, contacts 127.0.0.1 only and is no part of `make test`. Read `removed.txt` of one comparison once for a new CLI (`--keep DIR`): it must hold the memory section and nothing else. A `FAILED` comparison stops the release until the helpers pass arguments that work, because a review would read the memories of other sessions or feed them.
+Every comparison must end in `ok`. A line `no such store in this release` is no failure: the check prints it only after a control that completed and fell back to the first memory store. Each turn runs in a Codex home of its own against a stand-in provider that is bound to 127.0.0.1, with no account. The check is no part of `make test`, and it does not itself keep a Codex binary from another host. On macOS the `net` of step 3 does that; elsewhere the command runs without that denial, and the record says so. Then read `removed.txt` of one comparison for each memory store that the CLI has, under `codex-memory/`: it must hold the memory section and nothing else.
+
+A `FAILED` comparison stops the release until its cause is known. The cause can be a memory that reaches a review, or memory work that still starts. It can also be a measurement that tells nothing: a control that failed, a source, a home or a request in a form that the check does not know, a lost tool, a body that it cannot read, a changed check of the judge's events. Only the first kind calls for other arguments in the helpers.
 
 ## Scenarios
 

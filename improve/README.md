@@ -10,7 +10,9 @@ Use `/improve-kurama` when the owner asks, after five deliveries or after a miss
 
 ## The Codex memory switches
 
-Shogun's reviewer, Niten's reviewer and the blind judge of Shogun's improvement cycle call Codex with two switches that keep its saved memories out. `python3 improve/codex-memory/check.py CODEX [CODEX ...]` asks a Codex CLI whether they still work: for each of the three argument lists, read from the sibling clones, it runs one turn without the switches and one with them, in a new Codex home with a planted memory and against a stand-in provider on this machine. It costs no model call, needs no account and is no part of `make test`; the [release steps](../docs/compatibility.md#at-a-release-pins-action-runtimes-and-python) say when to run it. `tests/test_codex_memory.py` holds the check itself against a stand-in Codex with one fault at a time.
+Shogun's reviewer, Niten's reviewer and the blind judge of Shogun's improvement cycle call Codex with two switches that keep its saved memories out. `python3 improve/codex-memory/check.py CODEX [CODEX ...]` asks a Codex CLI whether they still work. For each of the three argument lists, read from the sibling clones, and for each memory store of the CLI, it runs one turn without the switches and one with them, each in a new Codex home with a planted memory, against a stand-in provider that is bound to 127.0.0.1. It costs no model call, needs no account and is no part of `make test`. Its first lines say what fails a comparison and what it does not show, and the [release steps](../docs/compatibility.md#at-a-release-pins-action-runtimes-and-python) say when to run it.
+
+`tests/test_codex_memory.py` holds the check itself against a stand-in Codex with one fault at a time, and runs in `make test`. With `TEST_CODEX_SOURCES=DIR` it has one more test, which holds its copies of the three lists against the clones in `DIR`. `make test-family` leaves that test out, because CI pins siblings from before the switches.
 
 ## What the cases cover
 
