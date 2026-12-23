@@ -274,8 +274,9 @@ def written(path):
     """The Codex arguments that a helper builds, read from its source. The helper must hold one list with `exec`,
     assign it to a name inside a function, and next pass that name as the first argument to one function of its own,
     called nowhere else, which starts it as the first argument of one `subprocess.Popen`, names it nowhere else up
-    to the end of that call, and afterwards only passes it on or reads an item. A text of the list stays as it is. A value that a run decides must have the form in SLOTS and gets
-    its stand-in. Anything else is unknown, and the check does not go on."""
+    to the end of that call, and afterwards only passes it on or reads an item. A text of the list stays as it is.
+    A value that a run decides must have the form in SLOTS and gets its stand-in. Anything else is unknown, and the
+    check does not go on."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     nodes = list(ast.walk(tree))
     lists = [node for node in nodes if isinstance(node, ast.List)
