@@ -75,22 +75,48 @@ class Protocol(unittest.TestCase):
         self.engine().retry()
         self.assertEqual(self.engine().s["calls"][0]["status"], "interrupted")
 
-    def test_judged_result_is_no_review(self):
-        """A final review was reserved and left no receipt. Niten's `complete` stands for that review, unless it
-        is the very result of Kagami's last verdict: then no review came after the verdict."""
+    def test_judged_result(self):
+        """Niten's `complete` with the version and digest of Kagami's last verdict is the result that Kagami judged.
+        It is not taken for a final review that left no receipt, and after an implementation defect it is not
+        checked again, also in a state that an earlier release saved at `verify`."""
+        class Client:
+            deps = {"niten": "niten.py"}
+
+            def hide(self, data):
+                return data
+
+            def call(self, name, *args, **options):
+                raise Stop("asked "+name)
+
         live = {"status": "complete", "stage": "final", "version": "v2", "result_sha256": "new"}
-        for seen, recovered in ((None, True), ({"version": "v2", "result_sha256": "old"}, True),
-                                ({"version": "v1", "result_sha256": "new"}, True),
-                                ({"version": "v2", "result_sha256": "new"}, False)):
+        same = {"version": "v2", "result_sha256": "new"}
+        def engine(**state):
             folder = create([self.repo], ROOT.parent, self.cfg, ["Example"], 8, 2, False)
-            engine = Engine(*load(self.repo, folder.name))
-            engine.s.update(phase="code_review", stage="final", findings=seen)
+            engine = Engine(*load(self.repo, folder.name), Client())
+            engine.s.update(stage="final", plan="plan", **state)
             engine.check, engine.niten_status = lambda: None, lambda: dict(live)
+            return folder, engine
+
+        for seen, recovered in ((None, True), ({"version": "v2", "result_sha256": "old"}, True),
+                                ({"version": "v1", "result_sha256": "new"}, True), (same, False)):
+            folder, run = engine(phase="code_review", findings=seen)
             with self.assertRaises(Stop):
-                engine.model("niten.review.final", lambda: (_ for _ in ()).throw(Stop("killed")))
-            engine.retry()
-            self.assertEqual([(folder/"call-0.json").exists(), engine.s["pending"], engine.s["calls"][0]["status"]],
+                run.model("niten.review.final", lambda: (_ for _ in ()).throw(Stop("killed")))
+            run.retry()
+            self.assertEqual([(folder/"call-0.json").exists(), run.s["pending"], run.s["calls"][0]["status"]],
                              [True, 0, "reserved"] if recovered else [False, None, "interrupted"], seen)
+        # Kagami is asked for another result, and for the same one when the user asks for a new check or the
+        # last check was blocked.
+        for verdict, seen in (("IMPLEMENTATION_DEFECT", {"version": "v2", "result_sha256": "old"}), (None, same),
+                              ("BLOCKED", same)):
+            _, run = engine(phase="verify", verdict=verdict, findings=seen)
+            with self.assertRaises(Stop) as asked:
+                run.verify()
+            self.assertEqual([str(asked.exception), run.s["calls"][0]["role"]], ["asked kagami", "kagami"])
+        _, run = engine(phase="verify", verdict="IMPLEMENTATION_DEFECT", findings=same)
+        run.verify()
+        self.assertEqual([run.s["phase"], run.s["retry"], run.s["calls"]], ["needs_input", "work", []])
+        self.assertIn("no changed implementation", run.s["reason"])
 
     def test_limits(self):
         with self.assertRaises(Stop):

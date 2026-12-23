@@ -309,10 +309,10 @@ Base 2b026c6, outside a cycle. Issue #51, from the review of the seven projects 
 
 Question: can a result that Kagami rejected reach Kagami again without a change?
 
-Cause: Hakke refused the final review of an unchanged repair inside a reserved call. The call kept no receipt. `resume --retry` found Niten's earlier `complete`, took it for the missing review and went on to Kagami. With the simulated clients the run ended `done` with `PASS` on the rejected files.
+Cause: Hakke refused the final review of an unchanged repair inside a reserved call. The call kept no receipt. `resume --retry` found Niten's earlier `complete`, took it for the missing review and went on to Kagami. With the simulated clients the run ended `done` with `PASS` on the rejected files. The review of the first fix found two more ways: a later repair that restores the rejected files and gets a new approval from Niten, and a state that an earlier release saved at `verify`.
 
-Change: before it reserves a final review, Hakke compares Niten's `version` and `result_sha256` with those of Kagami's last verdict. When they are the same, no call is reserved and the run pauses with the reason. `resume --retry` then runs the repair again, inside the call budget. The recovery of a lost receipt takes Niten's `complete` only for a result that Kagami has not judged.
+Change: Hakke compares Niten's `version` and `result_sha256` with those of Kagami's last verdict at three places: before it reserves a final review, when a final review ends `complete`, and before it asks Kagami after an implementation defect. When they are the same, the run pauses with the reason, and `resume --retry` runs the repair again, inside the call budget. The recovery of a lost receipt takes Niten's `complete` only for a result whose version or digest differs from Kagami's last verdict, or for which there is no prior verdict. Hakke keeps the last verdict for this comparison, not a history of every judged result.
 
-Proof: `test_unchanged_repair` and `test_judged_result_is_no_review` fail with the engine of 2b026c6 and pass now. All 89 tests pass with the seven clones, none skipped.
+Proof: `test_unchanged_repair`, `test_restored_repair` and `test_judged_result` fail with the engine of 2b026c6 and pass now. All 90 tests pass with the seven clones, none skipped.
 
-Limits: simulated clients only. A repair that changes a file and fails the same criterion goes to Kagami again, within the repair limit.
+Limits: simulated clients only. A repair that changes a file and fails the same criterion goes to Kagami again, within the repair limit. A new check that the user asks for with `verify ID` on a finished run, and a retry after a blocked check, still go to Kagami.
