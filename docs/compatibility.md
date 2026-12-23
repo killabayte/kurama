@@ -157,6 +157,13 @@ grep -ho 'uses: [^ ]*' family/*/.github/workflows/*.y*ml | sort | uniq -c
 ```
 
 4. Record the lowest Python version on which the seven suites ran for this release, and the version that CI runs. Every README promises a lowest version, and CI tests one version only, so the promise holds as far as this record goes.
+5. Ask the Codex CLI of the release whether the two memory switches still work, and record the printed lines with its version. Shogun's reviewer, Niten's reviewer and the blind judge of Shogun's improvement cycle pass `--disable memories` and `-c memories.generate_memories=false`. Their tests hold the arguments, and only the CLI can say what the arguments do. Name the real `codex`, not a trap of step 2:
+
+```sh
+python3 family/kurama/improve/codex-memory/check.py /path/to/codex --family family
+```
+
+Every comparison must end in `ok`; a line that says that a release has no newer memory store is no failure. The check runs each turn in a Codex home of its own against a stand-in provider on this machine. It needs no account, contacts 127.0.0.1 only and is no part of `make test`. Read `removed.txt` of one comparison once for a new CLI (`--keep DIR`): it must hold the memory section and nothing else. A `FAILED` comparison stops the release until the helpers pass arguments that work, because a review would read the memories of other sessions or feed them.
 
 ## Scenarios
 
