@@ -330,3 +330,17 @@ Change: a new run records `research_only` in its state. The run loop stops at ea
 Proof: `test_research_only_recovery` fails with the engine of d865b3f and passes now. It interrupts the research, resumes with `--retry`, clarifies, resumes from the brief and clarifies once more. `test_research_only_late_creator` lets a clarification finish between the creation of a run and the lock of its first command: the run stays `researched` with no handoff and no planner call until `resume ID`. It fails with the first fix and passes now. `test_research_only` still shows that `resume ID` plans. All 92 tests pass with the seven clones, none skipped.
 
 Limits: simulated clients only. A research-only run that an earlier release saved has no such record: its recovery plans, as before.
+
+## Redaction keeps the evidence references · 2026-12-23 (candidate)
+
+Base d865b3f with the change for issue #52, outside a cycle. Issue #53, from the review of the seven projects on 2026-12-23.
+
+Question: can a fact value of a memory packet break the references of an existing option in a report?
+
+Cause: for the `existing` rows of a checkpoint, Hakke ran the redaction over the whole row. It replaced the fact values in every string, also in `refs`, `sources` and `coverage`, which the helper produced. In the family review, the value `1` turned `L1` into `L[memory]` and the start of a source into `[memory]`, `staging` broke a path, and `full` replaced a coverage.
+
+Change: `existing` redacts `claim` and `impact` only. A packet that cannot be read still removes both texts.
+
+Proof: `test_existing_options` has three more fact values, a digit, the word `full` and a file name, which stand in a reference, a source and the coverage of the brief. With the engine before this change the row comes back with `[memory]` in all three fields, and the test fails. Now the fields are whole and the claim is still redacted. All 92 tests pass with the seven clones, none skipped.
+
+Limits: a fact value that a model repeats in `claim` or `impact` is still replaced there, also inside a longer word. The pause reason and the reason of a refused citation are redacted as before.
