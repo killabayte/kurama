@@ -358,3 +358,17 @@ Change: when the status command fails, the row has `dirty: null` and the stale e
 Proof: `test_checkouts` runs the `check` command on its two small clones. It is complete and clean; with an edited file and an index that is no index it is incomplete, with `dirty: null`, the stale entry and the right commit; with the index back it is complete again and shows the edit. With the script before this change the middle answer is complete and clean, and the test fails. All 92 tests pass with the seven clones, none skipped.
 
 Limits: one way to break the status, a damaged index. `check` still reads only what Git reports: a checkout that Git reads and that holds edits outside its work tree looks clean.
+
+## The owner's decision on the Tenjin page · 2026-12-23 (candidate)
+
+Base d865b3f with the changes for issues #52, #53 and #54, outside a cycle. Issue #55 and R44, from the review of the seven projects on 2026-12-23. No code changed.
+
+Question: does the Tenjin assessment agree with what the owner decided about scans?
+
+Cause: the page asked whether a scanned page may leave the machine, called the question open in three places and described a way through a model provider. The owner answered on 2026-12-23: scans of personal documents never go to a model provider, and Tenjin can only ever be a local reader.
+
+Change: the page records the decision with its date under the verdict. The request's open point is now a decided one. "What a person can do today" marks the reading by a session as declined and keeps the steps that need no model. The first condition under "What would change the decision" says that it is met and what follows from it. The proposed scope is marked as declined and stays as a record. In `family.json` the entry of Tenjin has the exclusion `local-only`. The verdict of the pilot, DEFER, and its evidence are as they were. Tenjin and Akatsuki stay planned.
+
+Proof: `make test` and the tests with the seven clones pass. `family.py check` on the seven clones is complete, and Tenjin is `planned`.
+
+Limits: the decision is recorded as issue #55 states it, not in the owner's own words. The page proposes no local reader and does not assess one.
