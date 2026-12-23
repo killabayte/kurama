@@ -34,7 +34,8 @@
         "independent-review": "A plan is `reviewed` only after the Codex review. The reviewer's shell is read-only.",
         "reviewer-memory": "The reviewer never gets a memory packet."
       },
-      "sends": ["Anthropic, through Claude Code", "OpenAI, through the Codex CLI", "Web search and connected systems, with the access of each client", "Jira, when the user agrees to a ticket"]
+      "sends": ["Anthropic, through Claude Code", "OpenAI, through the Codex CLI", "Web search and connected systems, with the access of each client", "Jira, when the user agrees to a ticket"],
+      "ci": ["shinobi", "niten", "kagami", "kurama", "omokage"]
     },
     "niten": {
       "status": "published",
@@ -52,7 +53,7 @@
       "needs": [
         {"on": "shogun", "kind": "runtime", "required": true, "what": "the run folder and the helper named by `NITEN_SHOGUN`"}
       ],
-      "ci": ["shogun"]
+      "ci": ["shogun", "kagami", "kurama", "shinobi"]
     },
     "kagami": {
       "status": "published",

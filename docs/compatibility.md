@@ -57,10 +57,11 @@ F="FAMILY=$W/family"
 (job shinobi-callers with-omokage shinobi make test-callers "$F"; job kagami with-omokage kagami make test-family "$F") &
 (job kurama-bare without-omokage kurama make test-family "FAMILY=$W/bare"; job tengu with-omokage tengu make test-family "$F") &
 job kagami-callers with-omokage kagami make test-callers "$F" &
+job shogun-callers with-omokage shogun make test-callers "$F" &
 wait
 ```
 
-4. Judge the result. The block prints one line per problem and then `PASS` or `FAIL`.
+4. Judge the result. The block prints one line per problem and then `PASS` or `FAIL`. The lines for `niten-callers` and `shogun-callers` fit a set with Niten's issue 20 and Shogun's issue 22: an earlier Niten runs one suite in that job, and an earlier Shogun has no such target.
 
 ```sh
 bad=0; no() { echo "problem: $*"; bad=1; }
@@ -71,8 +72,10 @@ ends() {  # ends JOB SUMMARY: the job exited with 0, and its suites ended with e
 for n in kurama shogun niten shinobi kagami tengu; do ends $n "OK"; done
 ends omokage "OK,OK"
 # One skip, the memory test, where Omokage is not there or not linked.
-for n in kurama-bare niten-callers shinobi-callers; do ends $n "OK (skipped=1)"; done
-ends kagami-callers "OK,OK (skipped=1)"
+for n in kurama-bare shinobi-callers; do ends $n "OK (skipped=1)"; done
+for n in niten-callers kagami-callers; do ends $n "OK,OK (skipped=1)"; done
+# Shogun's callers link Omokage, so nothing is skipped there.
+ends shogun-callers "OK,OK,OK,OK"
 grep -q "^test_memory .*skipped 'Needs an Omokage" logs/kurama-bare || no "the run without Omokage had it"
 passed() {  # passed JOB TEST: ok on the line of the test, or on the next one when the test has a description
   awk -v t="$2" '/^test_[A-Za-z0-9_]+ \(/ {h = 0; if ($1 == t) {h = NR; n++}}
@@ -86,6 +89,7 @@ need omokage test_memory
 need niten test_real_shogun_handoff test_provider_errors_resume_staleness_and_role_selection \
   test_rejected_reply_records_nothing_and_the_review_repeats test_a_delivery_is_held_against_its_browser_runs
 need kagami test_blind_then_inspect test_only_the_accepted_final_notes_reach_turn_two
+need shogun-callers test_full_pipeline test_real_shogun_handoff test_memory
 grep -q '^Seven pins' logs/tengu || no "Tengu did not see seven projects"
 test "$(cat logs/registry.exit)" = 0 && python3 - <<'PY' || no "the registry is incomplete, dirty or saw another set"
 import json, sys
