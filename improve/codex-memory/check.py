@@ -12,8 +12,8 @@ before the family moves to it. It is no part of `make test`.
 The three argument lists come from where they are written: the two helpers and the judge's command, in the clones
 next to this one or in `--family`. Five values that a run decides get stand-ins: the model, the reasoning effort, the
 sandbox mode `read-only`, the schema file and the output file. A helper that builds or passes its arguments in
-another way than the one that `written` knows, or that does anything with them before it starts Codex, stops the
-check before any turn.
+another way than the one that `written` knows, or that names them anywhere else before Codex has started, stops
+the check before any turn.
 
 For each binary, each memory store and each list, one turn runs without the two switches (the control) and one with
 them. Every turn has a new Codex home in a temporary folder, with the memory feature on, one planted memory, one
@@ -273,8 +273,8 @@ def holds(request):
 def written(path):
     """The Codex arguments that a helper builds, read from its source. The helper must hold one list with `exec`,
     assign it to a name inside a function, and next pass that name as the first argument to one function of its own,
-    called nowhere else, which starts it with `subprocess.Popen`, does not name it before that, and afterwards only
-    passes it on or reads an item. A text of the list stays as it is. A value that a run decides must have the form in SLOTS and gets
+    called nowhere else, which starts it as the first argument of one `subprocess.Popen`, names it nowhere else up
+    to the end of that call, and afterwards only passes it on or reads an item. A text of the list stays as it is. A value that a run decides must have the form in SLOTS and gets
     its stand-in. Anything else is unknown, and the check does not go on."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     nodes = list(ast.walk(tree))
@@ -306,11 +306,13 @@ def written(path):
     plain |= {id(node.value) for node in inside if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load)}
     started = [node for node in inside if isinstance(node, ast.Call) and ast.unparse(node.func) == "subprocess.Popen"
                and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id == taken]
-    # Before Codex starts, any use could change the list: a call that takes it as much as a method of its own.
-    begun = [(node.args[0].lineno, node.args[0].col_offset) for node in started]
-    if len(started) != 1 or any(isinstance(node, ast.Name) and node.id == taken
-                                and (id(node) not in plain or (node.lineno, node.col_offset) < begun[0])
-                                for node in inside):
+    # Until Codex has started, any other use could change the list: a call that takes it as much as a method of
+    # its own, before the call of `Popen` or among its other arguments, which Python evaluates before it starts.
+    first = started[0].args[0] if len(started) == 1 else None
+    done = (started[0].end_lineno, started[0].end_col_offset) if first else None
+    if not first or any(isinstance(node, ast.Name) and node.id == taken and node is not first
+                        and (id(node) not in plain or (node.lineno, node.col_offset) < done)
+                        for node in inside):
         raise Unknown(f"{path}: `{runners[0].name}` does not start its first argument, as it got it, with "
                       "`subprocess.Popen`")
     first, *rest = lists[0].elts

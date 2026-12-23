@@ -488,6 +488,12 @@ class CodexMemoryCheck(unittest.TestCase):
                 # The function that starts Codex hands the list to another function first, which can change it.
                 (self.sources(shogun=SHOGUN.replace(starts, "    apply_reviewer_overrides(argv)\n" + starts)),
                  "`stream_events` does not start its first argument, as it got it, with `subprocess.Popen`"),
+                # The same inside the call that starts Codex: Python evaluates the other arguments first.
+                (self.sources(shogun=SHOGUN.replace(starts, starts.replace(
+                    "Popen(argv,", "Popen(argv, env=prepare_environment(argv),"))),
+                 "`stream_events` does not start its first argument, as it got it, with `subprocess.Popen`"),
+                (self.sources(shogun=SHOGUN.replace(starts, starts.replace("stdout=subprocess.PIPE)", "**pipes(argv))"))),
+                 "`stream_events` does not start its first argument, as it got it, with `subprocess.Popen`"),
                 # The function that starts Codex changes what it got, or starts something else.
                 (self.sources(shogun=SHOGUN.replace(starts, '    argv.extend(["--enable", "memories"])\n' + starts)),
                  "`stream_events` does not start its first argument, as it got it, with `subprocess.Popen`"),
