@@ -286,3 +286,19 @@ Decision: no integration. One reference with a worked example and one link from 
 Proof: we worked through the fictional requests on paper. The expected decisions follow from the supplied notices and the scope of the skill.
 
 Limits: we did not run a live authoring session or the ten trials. We have no observed evidence that Skill Creator follows this brief or that the example skill improves decisions. Next check: the first real plan that delivers a skill. Record which parts of the upstream workflow the author had to switch off by hand.
+
+## Incomplete evidence, and a plain session as the control · 2026-12-22 (candidate)
+
+Base 3a07be5, outside a cycle. gpt-6.3-astra designed the check and scored the replies without the arm. Issue #46.
+
+Question: can a mistake of the pin reader change a decision, and does the whole way hold when a project is missing, stale or incompatible?
+
+Cause: the old reader could miss a pin in a one-line mapping, count an unrelated repository or overwrite a pin with another key. The reader tests reproduce these faults. We found no affected workflow in the seven base checkouts.
+
+Change: the reader checks direct checkout inputs in block and one-line form and reports selected unread forms. It does not inspect the implementation of actions. The skill now compares current producer and consumer contracts even when `complete` is true, allows a verified exclusion to settle a request independently of missing evidence, and checks the consumers of the interface that would change. The last rule repairs the inconsistent treatment of Omokage in cases 4 and 5.
+
+Proof: the reader table has 34 cases, of which 23 fail with the old reader. Six requests produced eight paired cases with frozen expected results. Each arm passed seven of eight. After repairing step 4, the skill passed two repeats each of cases 4 and 5. A vague approval produced no handoff. Explicit planning approval produced a displayed handoff with one open question. The 16 initial sessions cost 11.44 notional USD in total, and about 14 with the four repeats and the walk. The inspected projects remained unchanged. [The record](../docs/pilots/incomplete-evidence.md) gives the cases, results and limits.
+
+Decision: keep `/add-skill` for its report and its handoff. It shows no advantage in decisions over a plain session, took 442 s against 366 s, and its replies are longer by about 70 percent.
+
+Limits: one run for each case and arm, one model. No live assessment ended in CREATE or COMPOSE, and nobody has built a skill through the whole way. Next check: the first real request of the owner.

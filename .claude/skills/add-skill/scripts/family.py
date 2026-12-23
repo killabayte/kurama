@@ -81,23 +81,133 @@ def git(folder, *args):
                           text=True, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
 
 
-def pins(folder):
-    """The repositories that the CI of a checkout tests against, with each `ref` that it gives for them."""
-    steps = []
-    for path in sorted((folder/".github/workflows").glob("*.y*ml")):
-        steps.append({})
-        for line in path.read_text(encoding="utf-8").splitlines():
-            word = line.split("#")[0].strip()
-            if word.startswith("- "):
-                steps.append({})
-            key, _, value = word.partition(":")
-            if key in ("repository", "ref"):  # the two keys of one step, in any order
-                steps[-1][key] = value.strip(" '\"")
-    found = {}
-    for step in steps:
-        if "repository" in step:
-            found.setdefault(step["repository"], set()).add(step.get("ref", ""))
+def rows(text):
+    """The lines of a workflow as column and content, a list dash apart. No comments and no text of `run: |` blocks."""
+    found, block = [], None
+    for line in text.splitlines():
+        body, column = line.strip(), len(line)-len(line.lstrip())
+        if not body or body.startswith("#") or block is not None and column > block:
+            continue
+        body, block = re.sub(r"\s+#.*$", "", body), None
+        while body == "-" or body.startswith("- "):
+            found.append((column, "-"))
+            rest = body[1:].lstrip()
+            body, column = rest, column+len(body)-len(rest)
+        body = re.sub(r"^&\S+\s*", "", body)  # the name of an anchor says nothing about what follows
+        if re.search(r"(^|:\s+)[|>][-+\d]*$", body):
+            block = column
+        if body:
+            found.append((column, body))
     return found
+
+
+def pair(body):
+    """A `key: value` line without quotes and without the name of an anchor."""
+    key, _, value = body.partition(":")
+    return key.strip(" '\""), re.sub(r"^&\S+\s*", "", value.strip()).strip("'\"")
+
+
+def parts(value):
+    """The items between brackets on one line, or None when they do not close on it. An inner item stays whole."""
+    found, depth, quote, escaped = [""], 0, "", False
+    for i, sign in enumerate(value[1:-1], 1):
+        if escaped:
+            escaped = False
+        elif quote:
+            if quote == '"' and sign == "\\":
+                escaped = True
+            elif quote == "'" and sign == "'" and value[i+1] == "'":
+                escaped = True
+            elif sign == quote:
+                quote = ""
+        elif sign in "'\"" and found[-1].rstrip()[-1:] in ("", ":", ",", "{", "["):
+            quote = sign
+        else:
+            depth += (sign in "{[")-(sign in "}]")
+        if sign == "," and not depth and not quote:
+            found.append("")
+        else:
+            found[-1] += sign
+    closed = len(value) > 1 and value[0]+value[-1] in ("{}", "[]") and not depth and not quote
+    return [item.strip() for item in found if item.strip()] if closed else None
+
+
+def checkout(step):
+    """The inputs of a checkout step in block form or in braces on one line, or None when they stand somewhere else."""
+    keys = [i for i, (column, _) in enumerate(step) if column == step[0][0]]
+    at = next((i for i in keys if pair(step[i][1])[0] == "with"), None)
+    if at is None:
+        return {}
+    value = pair(step[at][1])[1]
+    if value.startswith("{") and parts(value) is not None:
+        inputs = dict(map(pair, parts(value)))
+    elif value:
+        return None
+    else:
+        below = step[at+1:next((i for i in keys if i > at), len(step))]
+        inputs = dict(pair(body) for column, body in below if column == below[0][0])
+    return None if "<<" in inputs else {key.lower(): value for key, value in inputs.items()}
+
+
+def hidden(value, level):
+    """Whether an alias, or brackets in place of `jobs`, a job, its `steps` or a step, can hold a checkout.
+
+    Only a `uses` of a job or of a step counts, not one in `env`, `with`, a matrix or a text."""
+    if not value.startswith(("{", "[")):
+        return value.startswith("*")
+    items = parts(value)
+    if items is None:
+        return True
+    if level == "steps":
+        return any(hidden(item, "step") for item in items)
+    own = dict(map(pair, items))
+    if level == "jobs":
+        return any(hidden(job, "job") for job in own.values())
+    return ("<<" in own or hidden(own.get("steps", ""), "steps") or "uses" in own and bool(re.match(
+        r"actions/checkout@|[^\w.]|$|(?!\./)[\w./-]+/\.github/workflows/", own["uses"], re.I)))
+
+
+def pins(folder):
+    """The repositories that the CI of a checkout tests against, with each `ref` that it gives for them.
+
+    This is a limited reader for direct checkout steps in workflow files. It reads block inputs and one-line
+    mappings and reports selected forms it cannot interpret. It does not inspect the implementation of actions or
+    establish that every checkout has been found."""
+    found, unread = {}, []
+    for path in sorted((folder/".github/workflows").glob("*.y*ml")):
+        lines, above = rows(path.read_text(encoding="utf-8")), []
+        say = lambda what: unread.append(f"{path.name}: {what}")
+        for start, (column, body) in enumerate(lines):
+            # `above` holds the keys that this line stands below. A dash can stand in the column of its key.
+            while above and (above[-1][0] > column or above[-1][0] == column and (body != "-" or above[-1][1] == "-")):
+                above.pop()
+            keys, (key, value) = [name for _, name in above], ("-", "") if body == "-" else pair(body)
+            above.append((column, key))
+            if (keys or [key])[0] != "jobs":
+                continue
+            if len(keys) < 2 or len(keys) == 2 and key == "steps":  # `jobs`, a job, or its steps
+                if hidden(value, ("jobs", "job", "steps")[len(keys)]):
+                    say(f"`{key}` in an unread form")
+            elif len(keys) == 2 and key == "uses":
+                if not re.match(r"[\w.]", value):
+                    say("an unread `uses` value")
+                elif not (value.startswith("./") and (folder/value).is_file()):
+                    say(f"the workflow {value} is not in this checkout")
+            elif len(keys) == 3 and keys[2] == "steps" and key == "-":
+                step = lines[start+1:next((i for i in range(start+1, len(lines)) if lines[i][0] <= column), len(lines))]
+                inputs = dict(pair(text) for at, text in step if at == step[0][0])
+                if step and hidden(step[0][1], "step") or "<<" in inputs:
+                    say("a step in an unread form")
+                elif "uses" in inputs and not re.match(r"[\w.]", inputs["uses"]):
+                    say("an unread `uses` value")
+                elif inputs.get("uses", "").lower().startswith("actions/checkout@"):
+                    inputs = checkout(step)
+                    repository = (inputs or {}).get("repository")
+                    if inputs is None or repository is not None and not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
+                        say("a checkout with an unread "+("`with`" if inputs is None else "`repository`"))
+                    elif repository:  # without one, a step checks out its own repository
+                        found.setdefault(repository, set()).add(inputs.get("ref", ""))
+    return found, unread
 
 
 def inspect(catalog, family, here=HERE):
@@ -115,7 +225,8 @@ def inspect(catalog, family, here=HERE):
             state[name] = {"state": "absent"}  # no checkout, or one that Git cannot read
         else:
             stale = [f"no file {path}" for path in files(project) if not (folder/path).is_file()]
-            tested[name] = pins(folder)
+            tested[name], unread = pins(folder)
+            stale += unread
             ci = sorted(ids.get(slug, slug) for slug in tested[name])
             if ci != sorted(project.get("ci", [])):
                 stale.append("its CI tests against "+(", ".join(ci) or "no sibling"))

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+from textwrap import indent
 import unittest
 
 SKILL=Path(__file__).resolve().parents[1]/".claude/skills/add-skill"
@@ -66,8 +67,8 @@ class Family(unittest.TestCase):
         git("b", "commit", "-q", "--allow-empty", "-m", "two")
         (root/"a/.github/workflows").mkdir(parents=True)
         (root/"a/.github/workflows/ci.yml").write_text(
-            "steps:\n  - uses: actions/checkout@v4\n    with:\n      ref: '"
-            + git("b", "rev-parse", "HEAD")+"'\n      repository: o/b\n")
+            "jobs:\n  test:\n    steps:\n    - uses: actions/checkout@v4\n      with:\n        ref: '"
+            + git("b", "rev-parse", "HEAD")+"'\n        repository: o/b\n")
         git("a", "add", "-A")
         git("a", "commit", "-qm", "pin")
         catalog=family.parse(json.dumps(SMALL))
@@ -83,3 +84,83 @@ class Family(unittest.TestCase):
                          ["no file docs/integration.md", "its CI tests against b"])
         (root/"b/.git").rename(root/"gone")
         self.assertEqual(family.inspect(catalog, root, root/"a")[0]["b"], {"state": "absent"})
+
+    def test_pins(self):
+        """Workflow reader cases. The producer's HEAD includes OLD but does not descend from NEW."""
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root=Path(tmp.name).resolve()
+        def git(name, *args):
+            return subprocess.run(["git", "-C", root/name, "-c", "user.name=Local", "-c", "user.email=test@example.org",
+                                   *args], check=True, capture_output=True, text=True).stdout.strip()
+        for name in "ab":
+            (root/name/".github/workflows").mkdir(parents=True)
+            git(name, "init", "-q")
+            (root/name/"SKILL.md").write_text(name)
+            git(name, "add", "-A")
+            git(name, "commit", "-qm", "one")
+        old=git("b", "rev-parse", "HEAD")
+        git("b", "commit", "-q", "--allow-empty", "-m", "two")
+        new=git("b", "rev-parse", "HEAD")
+        git("b", "reset", "-q", "--hard", old)
+        use="  - uses: actions/checkout@v4\n"
+        block=lambda ref: use+f"    with:\n      repository: o/b\n      ref: {ref}\n"
+        flow=lambda ref: use+f"    with: {{repository: o/b, ref: {ref}}}\n"
+        note=lambda slug: f"  - name: note\n    run: echo ok\n    env:\n      repository: {slug}\n      ref: main\n"
+        loose, value="a CI checkout of b pins no commit", "ci.yml: an unread `uses` value"
+        for title, steps, ci, stale, behind in (
+                ("block", block("OLD"), ["b"], [], []),
+                ("flow, quoted and reversed", use+"    with: {'ref': 'OLD', path: x, \"repository\": \"o/b\"}\n", ["b"], [], []),
+                ("block, not reachable", block("NEW"), ["b"], [], ["NEW"]),
+                ("flow, not reachable", flow("NEW"), ["b"], [], ["NEW"]),
+                ("flow, and the catalog has the same hole", flow("NEW"), [], ["its CI tests against b"], ["NEW"]),
+                ("block and flow", block("OLD")+flow("NEW"), ["b"], [], ["NEW"]),
+                ("capital letters, which GitHub accepts", use+"    with: {Repository: o/b, Ref: NEW}\n", ["b"], [], ["NEW"]),
+                ("another key of the step", block("NEW")+"    env:\n      ref: OLD\n", ["b"], [], ["NEW"]),
+                ("no checkout", note("o/b"), [], [], []),
+                ("a checkout and notes", block("OLD")+note("o/b")+note("o/z"), ["b"], [], []),
+                ("text of a script", "  - run: |\n      cat <<X\n      - uses: actions/checkout@v4\n        with: *x\n", [], [], []),
+                ("its own repository", use+"    with:\n      ref: ${{ github.sha }}\n", [], [], []),
+                ("no ref", use+"    with: {repository: o/b}\n", ["b"], [loose], []),
+                ("short ref", block("abc12"), ["b"], [loose], []),
+                ("branch", flow("main"), ["b"], [loose], []),
+                ("dynamic ref", block("${{ inputs.ref }}"), ["b"], [loose], []),
+                ("dynamic repository", use+"    with:\n      repository: ${{ matrix.slug }}\n", [],
+                 ["ci.yml: a checkout with an unread `repository`"], []),
+                ("alias", use+"    with: *pin\n", [], ["ci.yml: a checkout with an unread `with`"], []),
+                ("merge key", use+"    with:\n      <<: *pin\n", [], ["ci.yml: a checkout with an unread `with`"], []),
+                ("step in braces",
+                 r'  - {uses: actions/checkout@v4, name: "Say \"hello\", uses: o/z@v1", with: {repository: o/b, ref: NEW}}' "\n",
+                 [], ["ci.yml: a step in an unread form"], []),
+                ("unrelated inputs in braces",
+                 "  - {uses: o/z@v1, with: {repository: o/b, uses: actions/checkout@v4}}\n"
+                 "  - {run: echo ok, env: {uses: actions/checkout@v4}}\n",
+                 [], [], []),
+                ("folded name of the action", block("OLD")+block("NEW").replace("actions", ">-\n      actions"), ["b"], [value], []),
+                ("name of the action on the next line", block("OLD")+block("NEW").replace("actions", "\n      actions"),
+                 ["b"], [value], []),
+                ("alias for the action", block("OLD")+block("NEW").replace("actions/checkout@v4", "*co"), ["b"], [value], []),
+                ("alias for a step", block("OLD")+"  - *co\n", ["b"], ["ci.yml: a step in an unread form"], []),
+                ("`uses` in the environment", "  - run: echo ok\n    env:\n      uses: actions/checkout@v4\n", [], [], []),
+                ("`uses` as an input", "  - uses: o/z@v1\n    with:\n      uses: actions/checkout@v4\n", [], [], [])):
+            with self.subTest(title):
+                (root/"a/.github/workflows/ci.yml").write_text(
+                    "jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    + indent(steps.replace("OLD", old).replace("NEW", new), "    "))
+                catalog=copy.deepcopy(SMALL)
+                catalog["projects"]["a"]["ci"]=ci
+                state, found=family.inspect(catalog, root, root/"a")
+                self.assertEqual(state["a"]["stale"], stale)
+                self.assertEqual([row["pin"] for row in found], [new for _ in behind])
+        catalog["projects"]["a"]["ci"]=[]
+        far="o/z/.github/workflows/test.yml@v1"
+        for job, stale in (("\n    uses: ./.github/workflows/ci.yml", []),
+                           (f"\n    uses: {far}", [f"ci.yml: the workflow {far} is not in this checkout"]),
+                           ("\n    uses: *far", [value]),
+                           (f" {{uses: {far}}}", ["ci.yml: `test` in an unread form"]),
+                           ("\n    steps: *steps", ["ci.yml: `steps` in an unread form"]),
+                           ("\n    steps: [{uses: actions/checkout@v4}]", ["ci.yml: `steps` in an unread form"]),
+                           ("\n    strategy:\n      matrix:\n        include:\n          - uses: actions/checkout@v4", [])):
+            with self.subTest(job):
+                (root/"a/.github/workflows/ci.yml").write_text(f"jobs:\n  test:{job}\n")
+                self.assertEqual(family.inspect(catalog, root, root/"a")[0]["a"]["stale"], stale)
