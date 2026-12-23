@@ -120,6 +120,40 @@ test "$(cat logs/broken.exit)" = 1 && grep -q '^FAIL: test_all ' logs/broken \
   && grep -q 'Kagami receipt cannot be matched to this result' logs/broken && echo caught
 ```
 
+### At a release: pins, action runtimes and Python
+
+The check runs the seven heads against each other. It does not look at the commit that each consumer's CI pins: `family.py check` tests only that a pin is an ancestor of its producer's head, so `complete: true` says nothing about how far a pin is behind. At each release of the set, after `PASS` and in the same directory, add this review to the release issue.
+
+1. List every pin and its distance from the set.
+
+```sh
+with-omokage/bin/python - <<'PY' > pins
+import subprocess, sys
+from pathlib import Path
+sys.path.insert(0, "family/kurama/.claude/skills/add-skill/scripts")
+import family
+for consumer in "kurama shogun niten shinobi kagami tengu omokage".split():
+    found, unread = family.pins(Path("family")/consumer)
+    for slug, refs in sorted(found.items()):
+        producer = slug.split("/")[-1]
+        for ref in sorted(refs):
+            count = subprocess.run(["git", "-C", f"family/{producer}", "rev-list", "--count", f"{ref}..HEAD"],
+                                   capture_output=True, text=True).stdout.strip()
+            print(f"{consumer} pins {producer} at {ref[:7]}: {count or 'unknown'} commits behind the set")
+    for what in unread:
+        print(f"{consumer}: not read, {what}")
+PY
+```
+
+2. Record a decision for each pin that is behind: move it to the commit of the set, or keep it, with the reason. The owner approves the decisions. An approved pin moves after the set is frozen, in a pull request of its own for each consumer, never in the release itself.
+3. Record the actions that the workflows use, and each deprecation that a CI run of the set annotates.
+
+```sh
+grep -ho 'uses: [^ ]*' family/*/.github/workflows/*.y*ml | sort | uniq -c
+```
+
+4. Record the lowest Python version on which the seven suites ran for this release, and the version that CI runs. Every README promises a lowest version, and CI tests one version only, so the promise holds as far as this record goes.
+
 ## Scenarios
 
 | Scenario | Shown by | What it does not show |
@@ -137,7 +171,7 @@ test "$(cat logs/broken.exit)" = 1 && grep -q '^FAIL: test_all ' logs/broken \
 
 ## Report of 2026-12-22
 
-**`PASS`: every offline suite passes on the seven commits below.** They include Niten [#12](https://github.com/killabayte/niten/issues/12) and [#13](https://github.com/killabayte/niten/issues/13). A document cannot hold its own commit, so the report of a release is on its issue, as for [1.5.1](https://github.com/killabayte/kurama/issues/21).
+**`PASS`: every offline suite passes on the seven commits below.** They include Niten [#12](https://github.com/killabayte/niten/issues/12) and [#13](https://github.com/killabayte/niten/issues/13). A document cannot hold its own commit, so the report of a release is on its issue: [#21](https://github.com/killabayte/kurama/issues/21) for 1.5.1 and [#41](https://github.com/killabayte/kurama/issues/41) for the 1.6.0 set.
 
 The branches were resolved at 07:21:47 UTC, and the last job ended at 07:25:45 UTC. The `net` rule for macOS was on.
 
