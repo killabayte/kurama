@@ -302,3 +302,17 @@ Proof: the reader table has 34 cases, of which 23 fail with the old reader. Six 
 Decision: keep `/add-skill` for its report and its handoff. It shows no advantage in decisions over a plain session, took 442 s against 366 s, and its replies are longer by about 70 percent.
 
 Limits: one run for each case and arm, one model. No live assessment ended in CREATE or COMPOSE, and nobody has built a skill through the whole way. Next check: the first real request of the owner.
+
+## An unchanged repair cannot reach Kagami again · 2026-12-23 (candidate)
+
+Base 2b026c6, outside a cycle. Issue #51, from the review of the seven projects on 2026-12-23.
+
+Question: can a result that Kagami rejected reach Kagami again without a change?
+
+Cause: Hakke refused the final review of an unchanged repair inside a reserved call. The call kept no receipt. `resume --retry` found Niten's earlier `complete`, took it for the missing review and went on to Kagami. With the simulated clients the run ended `done` with `PASS` on the rejected files.
+
+Change: before it reserves a final review, Hakke compares Niten's `version` and `result_sha256` with those of Kagami's last verdict. When they are the same, no call is reserved and the run pauses with the reason. `resume --retry` then runs the repair again, inside the call budget. The recovery of a lost receipt takes Niten's `complete` only for a result that Kagami has not judged.
+
+Proof: `test_unchanged_repair` and `test_judged_result_is_no_review` fail with the engine of 2b026c6 and pass now. All 89 tests pass with the seven clones, none skipped.
+
+Limits: simulated clients only. A repair that changes a file and fails the same criterion goes to Kagami again, within the repair limit.

@@ -75,6 +75,23 @@ class Protocol(unittest.TestCase):
         self.engine().retry()
         self.assertEqual(self.engine().s["calls"][0]["status"], "interrupted")
 
+    def test_judged_result_is_no_review(self):
+        """A final review was reserved and left no receipt. Niten's `complete` stands for that review, unless it
+        is the very result of Kagami's last verdict: then no review came after the verdict."""
+        live = {"status": "complete", "stage": "final", "version": "v2", "result_sha256": "new"}
+        for seen, recovered in ((None, True), ({"version": "v2", "result_sha256": "old"}, True),
+                                ({"version": "v1", "result_sha256": "new"}, True),
+                                ({"version": "v2", "result_sha256": "new"}, False)):
+            folder = create([self.repo], ROOT.parent, self.cfg, ["Example"], 8, 2, False)
+            engine = Engine(*load(self.repo, folder.name))
+            engine.s.update(phase="code_review", stage="final", findings=seen)
+            engine.check, engine.niten_status = lambda: None, lambda: dict(live)
+            with self.assertRaises(Stop):
+                engine.model("niten.review.final", lambda: (_ for _ in ()).throw(Stop("killed")))
+            engine.retry()
+            self.assertEqual([(folder/"call-0.json").exists(), engine.s["pending"], engine.s["calls"][0]["status"]],
+                             [True, 0, "reserved"] if recovered else [False, None, "interrupted"], seen)
+
     def test_limits(self):
         with self.assertRaises(Stop):
             self.engine().model("over", lambda:self.fail(), 9)

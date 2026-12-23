@@ -121,7 +121,7 @@ if "--json-schema" in args:
         if stage == "2":
             (fixture/"app/README.md").write_text("Staging readiness enabled.\n")
         else:
-            line="ready: fixed\n" if work.get("verifier") else "ready: true\n"
+            line="ready: fixed\n" if work.get("verifier") and not os.getenv("SAME") else "ready: true\n"
             (fixture/"app/values.yaml").write_text(line)
         if os.getenv("BREAK_WORK"):
             sys.exit(4)

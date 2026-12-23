@@ -609,6 +609,24 @@ class Pipeline(unittest.TestCase):
         self.assertIn("Path: visits 6, hops 5, calls 10, units 12. Steps: repairs 1, approvals 1.",
                       self.cli("retro", run, "--text"))
 
+    def test_unchanged_repair(self):
+        """Kagami rejected the result and the repair wrote the same bytes. No review is reserved and Kagami is not
+        asked again, with or without --retry. A retry runs the repair again."""
+        run=self.ready()
+        (self.tmp/"verdict").write_text("IMPLEMENTATION_DEFECT")
+        self.env["SAME"]="1"
+        first=["shinobi", "shogun", "review-plan", "work", "review-1", "review-final", "blind", "inspect", "work"]
+        for flags, events, calls in (([], first, 9), ([], first, 9), (["--retry"], first+["work"], 10)):
+            row=self.cli("resume", run, *flags, code=2)
+            self.assertEqual([row["phase"], row["verdict"], row["repairs"], row["reserved_calls"]],
+                             ["needs_input", "IMPLEMENTATION_DEFECT", 1, calls])
+            self.assertIn("no changed implementation", row["reason"])
+            self.assertEqual(self.events(), events)
+        del self.env["SAME"]
+        out=self.cli("resume", run, "--retry")
+        self.assertEqual([out["phase"], out["verdict"], out["repairs"], out["reserved_calls"]], ["done", "PASS", 1, 14])
+        self.assertEqual(self.events()[10:], ["work", "review-final", "blind", "inspect"])
+
     def test_limit_of_the_cases(self):
         """A plan with one stage reaches an accepted verdict after a revision of the plan or an implementation defect.
         After a plan defect or a research gap the run waits for a second approval, which the bench does not give."""
