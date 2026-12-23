@@ -141,7 +141,8 @@
       },
       "exclusions": {
         "no-store-access": "No automatic access to an Omokage store.",
-        "abstain": "Gives no date when the source is unreadable."
+        "abstain": "Gives no date when the source is unreadable.",
+        "local-only": "Reads on the user's machine. A scan of a personal document never goes to a model provider."
       }
     },
     "akatsuki": {

@@ -4,7 +4,9 @@ The Tenjin pilot of [issue 44](https://github.com/killabayte/kurama/issues/44), 
 
 Decision: DEFER the proposed Tenjin verification skill. No inspected project offers expiry verification from a scan. The read-only comparison showed no advantage from the proposed instructions. Both prompts guessed from an unreadable field, and one agreed scan was inconclusive.
 
-Next action: the owner decides whether the unresolved verification and storage risks justify another assessment. Tenjin and Akatsuki remain planned. No implementation is proposed now.
+Owner's decision, 2026-12-23, as [issue 55](https://github.com/killabayte/kurama/issues/55) records it: scans of personal documents never go to a model provider, and Tenjin can only ever be a local reader. It answers the question that the request left open. The pilot compared readings in hosted sessions, with fictional documents only. For a personal document that way is declined.
+
+Next action: none is planned. A local reader would need its own assessment before any work. Tenjin and Akatsuki remain planned. No implementation is proposed now.
 
 ## Request
 
@@ -13,7 +15,7 @@ Next action: the owner decides whether the unresolved verification and storage r
 - Confirmed: the date comes with its place on the page. A person confirms it before it is remembered.
 - Confirmed exclusions: no automatic access to an Omokage store, no personal data in a project packet, no content of a document in a public search.
 - Assumed: one page, a printed date, one person who has the original at hand.
-- Open: may the page leave this machine? The session sends it to Anthropic, and so would a skill. The request does not say, and the answer can change the decision.
+- Decided by the owner on 2026-12-23: the page does not leave this machine. A session sends it to Anthropic, and so would a skill that runs in one. The request did not say. Until that day the question was open.
 
 ## Two positions
 
@@ -64,10 +66,10 @@ Near miss: "Before we change this repository's renewal form, find the official r
 
 ## What a person can do today
 
-The page goes to the model's provider. Do not do this with a document that must stay on the machine.
+Declined by the owner on 2026-12-23: asking a session to locate and quote the expiry field. The page would go to the model's provider. The steps below need no model and keep the page on the machine.
 
-1. If provider access is acceptable, ask a read-only session to locate and quote the expiry field.
-2. Check the original. Resolve an ambiguous order with the issuer or an authoritative format reference. Obtain a better source for damaged digits. Leave the date unconfirmed until then.
+1. Read the expiry field on the original.
+2. Resolve an ambiguous order with the issuer or an authoritative format reference. Obtain a better source for damaged digits. Leave the date unconfirmed until then.
 3. After checking the original, use the personal store in a private Omokage terminal. Supply a `key`, the document's date in `value`, a `source` and `confirmed: true`. Leave `expires` unset unless the fact itself should cease to be recalled. A past `expires` prevents entry. A future `expires` hides the fact from `recall` after that day. An expired document can still be a fact worth remembering.
 4. Put the reminder into a calendar.
 
@@ -82,7 +84,9 @@ The page goes to the model's provider. Do not do this with a document that must 
 
 ### What would change the decision
 
-- The page must stay on the machine. Assess a local reader separately against manual inspection and available local recognition.
+Since 2026-12-23 none of these leads to a skill that sends a personal scan to a model provider. The owner declined that.
+
+- The page must stay on the machine. The owner decided so on 2026-12-23, so a reader can only be a local one. Assess it separately against manual inspection and available local recognition.
 - On a new frozen comparison the candidate passes every case, and the same substantive baseline failure recurs while the candidate passes again.
 - A comparison with fictional data and controlled storage and reminder tools shows that the ordinary session records an unconfirmed date, uses an unsuitable destination or schedules an unwanted reminder, and that the proposed instructions prevent the same failure on a repeat.
 - A project that needs the date in a fixed form. There is none today.
@@ -95,15 +99,15 @@ The page goes to the model's provider. Do not do this with a document that must 
 
 ## Proposed scope for owner approval
 
-> **Approval pending.** This section proposes a scope for discussion. It records no owner decision and does not authorise implementation. After the owner selects a subset, prepare the Shogun handoff from that subset and record the owner's actual words.
+> **Declined on 2026-12-23.** The scope below is a skill that runs in a hosted session, which sends the page to the model's provider. The owner decided that scans of personal documents never go to a model provider. The section stays as the record of what was proposed. It authorises no implementation, and no Shogun handoff follows from it.
 
-The proposal is to defer Tenjin. No Shogun handoff follows. The table describes the smallest scope if a future comparison supports a verification-only skill and the owner permits provider access. A local reader or a storage safeguard would need its own assessment. The first table follows the sections of the [handoff](../../../.claude/skills/add-skill/templates/handoff.md).
+The proposal was to defer Tenjin. No Shogun handoff follows. The table describes the smallest scope for the case that a future comparison supported a verification-only skill and the owner permitted provider access. The owner does not permit it. A local reader or a storage safeguard would need its own assessment. The first table follows the sections of the [handoff](../../../.claude/skills/add-skill/templates/handoff.md).
 
 | Section | What would go there |
 | --- | --- |
 | Request | The request above, unchanged |
 | Clarifications | Only what the owner then says. Nothing is recorded today |
-| Open questions | May the page leave the machine? Which kinds of documents? |
+| Open questions | Which kinds of documents? Whether the page may leave the machine was answered on 2026-12-23: it may not |
 | Background | This assessment and the new evidence, quoted |
 
 | Part | Smallest scope |
