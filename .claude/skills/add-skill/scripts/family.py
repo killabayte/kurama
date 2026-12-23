@@ -219,9 +219,10 @@ def inspect(catalog, family, here=HERE):
     state, tested = {}, {}
     for name, project in projects.items():
         folder = where(name)
+        head = name in live and (folder/".git").exists() and git(folder, "rev-parse", "HEAD")
         if name not in live:
             state[name] = {"state": "planned"}
-        elif not (folder/".git").exists() or git(folder, "rev-parse", "HEAD").returncode:
+        elif not head or head.returncode:
             state[name] = {"state": "absent"}  # no checkout, or one that Git cannot read
         else:
             stale = [f"no file {path}" for path in files(project) if not (folder/path).is_file()]
@@ -238,8 +239,11 @@ def inspect(catalog, family, here=HERE):
                 path = folder/project.get(key, "")
                 if project.get(key) and path.is_file() and sorted(json.loads(path.read_text("utf-8"))) != names:
                     stale.append(f"{project[key]} names other projects")
-            state[name] = {"state": "present", "revision": git(folder, "rev-parse", "HEAD").stdout.strip(),
-                           "dirty": bool(git(folder, "status", "--porcelain").stdout.strip()), "stale": stale}
+            status = git(folder, "status", "--porcelain")
+            if status.returncode:  # no output is no proof: edits that nobody can list are not "no edits"
+                stale.append("Git cannot read its status")
+            state[name] = {"state": "present", "revision": head.stdout.strip(), "stale": stale,
+                           "dirty": None if status.returncode else bool(status.stdout.strip())}
     # A consumer is tested against one commit of a producer. A checkout without that commit shows another producer.
     behind = [{"consumer": name, "producer": ids[slug], "pin": ref}
               for name, found in tested.items() for slug, refs in found.items() for ref in sorted(refs)

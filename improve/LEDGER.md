@@ -344,3 +344,17 @@ Change: `existing` redacts `claim` and `impact` only. A packet that cannot be re
 Proof: `test_existing_options` has three more fact values, a digit, the word `full` and a file name, which stand in a reference, a source and the coverage of the brief. With the engine before this change the row comes back with `[memory]` in all three fields, and the test fails. Now the fields are whole and the claim is still redacted. All 92 tests pass with the seven clones, none skipped.
 
 Limits: a fact value that a model repeats in `claim` or `impact` is still replaced there, also inside a longer word. The pause reason and the reason of a refused citation are redacted as before.
+
+## An unreadable status is not a clean checkout · 2026-12-23 (candidate)
+
+Base d865b3f with the changes for issues #52 and #53, outside a cycle. Issue #54, from the review of the seven projects on 2026-12-23.
+
+Question: can `family.py check` call a checkout clean and the family complete when Git cannot read the checkout's status?
+
+Cause: `check` took the output of `git status --porcelain` and ignored its exit code. Only `rev-parse HEAD` was checked for failure, and it ran twice. In the family review, a clone with an edited tracked file and an unreadable index gave `"dirty": false`, no stale entry and `"complete": true`.
+
+Change: when the status command fails, the row has `dirty: null` and the stale entry `Git cannot read its status`. A stale entry makes the answer incomplete, as before. The commit comes from the one `rev-parse` call that also decides `absent`. The skill text says what the null means.
+
+Proof: `test_checkouts` runs the `check` command on its two small clones. It is complete and clean; with an edited file and an index that is no index it is incomplete, with `dirty: null`, the stale entry and the right commit; with the index back it is complete again and shows the edit. With the script before this change the middle answer is complete and clean, and the test fails. All 92 tests pass with the seven clones, none skipped.
+
+Limits: one way to break the status, a damaged index. `check` still reads only what Git reports: a checkout that Git reads and that holds edits outside its work tree looks clean.
