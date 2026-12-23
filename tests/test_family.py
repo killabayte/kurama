@@ -1,12 +1,15 @@
 """The checks behind /add-skill: the catalog rules, the examples and the catalog against local checkouts."""
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 from pathlib import Path
 import subprocess
 import tempfile
 from textwrap import indent
 import unittest
+from unittest.mock import patch
 
 SKILL=Path(__file__).resolve().parents[1]/".claude/skills/add-skill"
 spec=importlib.util.spec_from_file_location("family", SKILL/"scripts/family.py")
@@ -77,6 +80,28 @@ class Family(unittest.TestCase):
         self.assertEqual([state["a"]["stale"], state["a"]["dirty"], behind], [[], False, []])
         self.assertEqual(state["b"]["revision"], git("b", "rev-parse", "HEAD"))
         self.assertEqual(before, sorted((path, path.stat().st_mtime_ns) for path in root.rglob("*")))  # no write
+        # Git names the commit of a checkout and cannot read its status. An edit that nobody can list is not "no
+        # edit": the checkout is neither clean nor part of a complete answer.
+        def check():
+            out=io.StringIO()
+            with patch.object(family, "HERE", root/"a"), contextlib.redirect_stdout(out), \
+                    patch.object(family, "inspect", lambda c, f, real=family.inspect: real(c, f, root/"a")):
+                self.assertEqual(family.main(["check", "--family", str(root)]), 0)
+            return json.loads(out.getvalue())
+        (root/"a/family.json").write_text(json.dumps(SMALL))
+        self.assertEqual([check()["complete"], check()["projects"]["b"]["dirty"]], [True, False])
+        (root/"b/SKILL.md").write_text("edited")
+        index=root/"b/.git/index"
+        saved=index.read_bytes()
+        index.write_bytes(b"no index")
+        row=check()
+        self.assertEqual([row["complete"], row["projects"]["b"]["state"], row["projects"]["b"]["dirty"],
+                          row["projects"]["b"]["stale"], row["projects"]["b"]["revision"]],
+                         [False, "present", None, ["Git cannot read its status"], git("b", "rev-parse", "HEAD")])
+        index.write_bytes(saved)
+        self.assertEqual([check()["complete"], check()["projects"]["b"]["dirty"]], [True, True])
+        git("b", "checkout", "-q", "SKILL.md")
+        (root/"a/family.json").unlink()
         git("b", "reset", "-q", "--hard", old)  # the producer is older than the commit that its consumer tests
         self.assertEqual([row["producer"] for row in family.inspect(catalog, root, root/"a")[1]], ["b"])
         catalog["projects"]["a"].update(ci=[], contracts=["docs/integration.md"])  # the catalog is stale
