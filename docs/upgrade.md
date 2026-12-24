@@ -37,7 +37,7 @@ These are results with simulated clients. A combination that is not listed is un
 | --- | --- |
 | Kurama 1.6.0 with Shogun 1.1.2, Shinobi 1.1.2, Niten 1.2.0, Kagami 1.2.0 and Omokage 1.0.1 | Works |
 | Kurama 1.7.0 with Shogun 1.1.1, Shinobi 1.1.1, Niten 1.1.1, Kagami 1.1.0 and Omokage 1.0.0 | Works, with the earlier behaviour of each sibling |
-| Kagami 1.2.0 with Niten 1.1.1 | Works. An acceptance has no text of its findings, so the judge gets the scope, the note and the feedback, as before |
+| Kagami 1.2.0 with Niten 1.1.1 | The acceptance path works with the three earlier fields: scope, note and feedback. Two of Kagami's 34 family tests need the text of the findings and fail with this Niten |
 | Kagami 1.1.0 with Niten 1.2.0 | Works. The record has `details`, and this Kagami does not read them |
 | Kurama 1.7.0 without Omokage | Works. `--memory` needs Omokage |
 
@@ -47,10 +47,10 @@ Kurama never starts Tengu, so no combination above includes it.
 
 1. Start no new run, and let running commands end. Kurama works only while a command runs, so nothing else needs a pause.
 2. Run `kurama list` in each worktree that you use. Finish the runs that are in implementation if you can. For every other unfinished run, note `phase`, `plan` and `approval_key` from `status ID`.
-3. In the folder with the clones, record the set that works now in `previous-set-1.6.0`. Do this once. The file is your way back. A `previous-set` file from an earlier upgrade holds older commits: leave it alone. Go on only when the new file lists every clone that you have. Tengu and Omokage are optional:
+3. In the folder with the clones, record the set that works now in `previous-set-1.6.0`. Do this once. The file is your way back. A `previous-set` file from an earlier upgrade holds older commits: leave it alone. Go on only when the new file lists every clone that you have. Tengu and Omokage are optional. `record` writes the file as a whole or not at all:
 
 ```sh
-record() {  # write previous-set-1.6.0 as a whole or not at all
+record() {
   local r changes head
   test ! -e previous-set-1.6.0 || { echo "previous-set-1.6.0 exists. Keep it."; return 1; }
   for r in kurama kagami niten shinobi shogun tengu omokage; do
@@ -67,11 +67,11 @@ Keep the clones, the worktrees and `KURAMA_HOME` where they are. A run stores th
 
 ## Switch
 
-Copy the block "Release set" from the issue into `release-set-1.7.0`: seven rows of `name commit`, in the order of the table above. Then:
+Copy the block "Release set" from the issue into `release-set-1.7.0`: seven rows of `name commit`, in the order of the table above. `use FILE` checks every row and every clone first, then checks out the commits in the order of the file:
 
 ```sh
-use() {  # use FILE: check every row and every clone first, then check out the commits in the order of FILE
-  local r sha rows
+use() {
+  local r sha rows changes
   rows=$(grep -v '^[[:space:]]*$' "$1") || { echo "Stopped: $1 is missing or empty"; return 1; }
   if echo "$rows" | grep -qvE '^(kurama|kagami|niten|shinobi|shogun|tengu|omokage) [0-9a-f]{40}$' \
       || test -n "$(echo "$rows" | cut -d' ' -f1 | sort | uniq -d)"; then
@@ -81,8 +81,9 @@ use() {  # use FILE: check every row and every clone first, then check out the c
     if echo "$rows" | grep -q "^$r "; then
       test -d $r || case $r in tengu|omokage) continue;; *) echo "Stopped: no clone of $r here"; return 1;; esac
       sha=$(echo "$rows" | grep "^$r " | cut -d' ' -f2)
-      test -z "$(git -C $r status --porcelain 2>&1)" || { echo "Stopped: $r has local changes"; return 1; }
-      git -C $r cat-file -e "$sha^{commit}" 2>/dev/null || { echo "Stopped: $r has no commit $sha"; return 1; }
+      changes=$(git -C $r status --porcelain 2>/dev/null) && test -z "$changes" \
+        || { echo "Stopped: $r has local changes, or git status failed there"; return 1; }
+      test "$(git -C $r cat-file -t "$sha" 2>/dev/null)" = commit || { echo "Stopped: $r has no commit $sha"; return 1; }
     elif test -d $r; then
       echo "Stopped: $1 has no row for $r"; return 1
     else
@@ -113,13 +114,13 @@ In each worktree with an unfinished run, `status ID` must show the `phase`, `pla
 | A call without a saved step | `resume ID`. It uses a saved reply. If it says `Interrupted call`, inspect the worktree for partial changes, then `resume ID --retry` |
 | A used-up call budget | `resume ID --extend N` |
 | `needs_input` | Read the reason. When `next` offers it, `resume ID --retry` repeats the step: after an unchanged repair it runs the repair again. Otherwise, for example after a requirement conflict, `clarify ID` reads a new message on stdin, ends the approval and starts research again |
-| `done` | Nothing. `verify ID` checks it again |
+| `done` | Nothing. `verify ID` starts a new acceptance check and drops the saved result and verdict first: see "Accepted findings" below |
 | `stopped` | Nothing. `clarify ID` with a new message on stdin opens it again |
 
-- **Memory.** A run with memory asks for a fresh Omokage check before it goes on. An old or used check never counts.
+- **Memory.** A run with memory whose approved work is unfinished asks for a fresh Omokage check before it goes on. An old or used check never counts.
 - **Models.** No default changed in this release. An unfinished run goes on with the models that it started with.
-- **Research.** A run that 1.6.0 started with `research` does not become research-only by the switch: a recovery or a clarification of it can still go on to a plan. A run that 1.7.0 starts with `research` stops at each brief.
-- **Accepted findings.** A PASS of Kagami covers the decisions that you took in Niten. From Niten 1.2.0 on, an acceptance keeps the text of its findings, and Kagami 1.2.0 counts that text. `kagami.py status RUN` says whether a PASS still holds:
+- **Research.** A run that 1.6.0 started with `research` does not become research-only by the switch: a recovery or a clarification of it can still go on to a plan. A run that 1.7.0 starts with `research` stops at each brief until its first handoff to Shogun: once `resume ID` plans from a brief, the run goes on like any other.
+- **Accepted findings.** A PASS of Kagami covers the decisions that you took in Niten. From Niten 1.2.0 on, an acceptance keeps the text of its findings in `details`, and Kagami 1.2.0 counts that text. For a result that did not change otherwise:
 
 | The acceptance in Niten | The PASS was written by | Holds under Kagami 1.1.0 | Holds under Kagami 1.2.0 |
 | --- | --- | --- | --- |
@@ -127,7 +128,15 @@ In each worktree with an unfinished run, `status ID` must show the `phase`, `pla
 | Has the text (Niten 1.2.0) | Kagami 1.1.0 | Yes | No |
 | Has the text (Niten 1.2.0) | Kagami 1.2.0 | No | Yes |
 
-When `holds` is false, get a new check from the Kagami that you now use before you rely on the delivery. Never remove `details` from a record and never edit a report to make the check pass. A `done` that Kurama saved stays what it was: the record of that check.
+To ask whether a PASS still holds, set `PLAN` to the `plan` of `status ID`, which is the folder of the Shogun run, and run in the folder with the clones:
+
+```sh
+python3 kagami/skills/kagami/scripts/kagami.py status "$PLAN" --niten "$PWD/niten/skills/niten/scripts/niten.py"
+```
+
+`--niten` names Niten's helper in the clones. Kurama's installer links only the Kurama skill, and without the option Kagami looks for an installed Niten: when there is none, it says `holds: false` because it cannot ask Niten.
+
+When `holds` is false, read `note` and `detail` first. If the cause is a missing helper, name it as above. If the PASS does not hold, get a new check from the Kagami that you now use before you rely on the delivery: `verify ID` starts one. It drops the saved result and verdict of the run first, and it needs Niten to report `complete`. A commit after Niten's final review reopens that review, so check before you commit. Never remove `details` from a record and never edit a report to make the check pass. Without a new check, a `done` that Kurama saved stays what it was: the record of that check.
 
 ## Roll back
 
@@ -136,8 +145,8 @@ Start no new run, and let running commands end. Do not record the set again: `pr
 Before you go back, under 1.7.0:
 
 - Finish each run that was started with `research`, or leave it paused until you return. Kurama 1.6.0 keeps the mark of such a run and does not act on it, so a recovery or a clarification there goes on to a plan. If 1.6.0 planned from such a run and you return to 1.7.0, a later clarification stops at the brief again, and `resume ID` goes on.
-- Resolve each pause after an unchanged repair. Kurama 1.6.0 can send the unchanged result that Kagami rejected to Kagami again.
-- Keep the acceptance records of Niten as they are. A PASS that Kagami 1.2.0 wrote for a result with accepted findings does not hold under Kagami 1.1.0: see the table above. Use Kagami 1.2.0 when the text of the accepted findings matters.
+- Finish each repair that follows a verdict `IMPLEMENTATION_DEFECT` of Kagami, or leave that run alone until you return to 1.7.0. `status ID` shows the verdict. This covers a run that stands in implementation with that verdict, also after an interrupted call or a used-up call budget, and a pause after an unchanged repair. Do not continue such a run under 1.6.0: there `resume ID --retry` can send the unchanged result that Kagami rejected to Kagami again, and the run can end in `done`.
+- Keep the acceptance records of Niten as they are. A PASS that Kagami 1.2.0 wrote for a result with accepted findings whose text Niten 1.2.0 recorded in `details` does not hold under Kagami 1.1.0: see the table above. Use Kagami 1.2.0 when the text of the accepted findings matters.
 
 Then restore the recorded set, Kurama first, with the `use` function from above:
 
@@ -145,4 +154,4 @@ Then restore the recorded set, Kurama first, with the `use` function from above:
 use previous-set-1.6.0 && python3 kurama/kurama.py --version && python3 kurama/kurama.py doctor --local
 ```
 
-Check `status ID` and go on with the same table. Approvals, receipts and results of 1.7.0 stay valid in 1.6.0. Niten 1.1.1 reads a session that 1.2.0 wrote. Niten 1.1.1 leaves the sandbox of its reviewer to your Codex configuration again, and the reviewers of Shogun 1.1.1 and Niten 1.1.1 get Codex's saved memories again when your configuration has them on. Tengu 1.0.1 can be started by Claude from a request in plain words.
+Check `status ID` and go on with the same table, except for a run with an unfinished repair as named above. Approvals and receipts of 1.7.0 stay valid in 1.6.0, and Kurama 1.6.0 reads the results that 1.7.0 recorded. Whether Kagami confirms a PASS now is another question, which the table of accepted findings answers. Niten 1.1.1 reads a session that 1.2.0 wrote. Niten 1.1.1 leaves the sandbox of its reviewer to your Codex configuration again, and the reviewers of Shogun 1.1.1 and Niten 1.1.1 get Codex's saved memories again when your configuration has them on. Tengu 1.0.1 can be started by Claude from a request in plain words.
