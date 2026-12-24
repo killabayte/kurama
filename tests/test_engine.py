@@ -125,6 +125,48 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(Stop):
             create([str(self.base)], ROOT.parent, self.cfg, ["example"], 9, 2, False)
 
+    def test_a_stuck_plan_pauses_with_its_findings_and_only_their_words_are_cleaned(self):
+        facts = [dict(key=f"stage.{name}", version=1, value=value, source="ADR-7", expires=str(date.today()))
+                 for name, value in (("level", "major"), ("step", "1"))]
+        body = dict(schema="omokage.context.v1", scope="p1", reader="shogun", facts=facts)
+        raw = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        (self.base/"packet.json").write_text(json.dumps({"payload": body, "sha256": hashlib.sha256(raw).hexdigest()}))
+        finding = {"id": "CHECK-01", "level": "major", "detail": "Step 1 has a major gap"}
+        cleaned = [{"id": "CHECK-01", "level": "major", "detail": "Step [memory] has a [memory] gap"}]
+
+        def paused(row):
+            engine = self.engine()
+            engine.s.update(plan=str(self.base), phase="draft", pending=None, calls=[],
+                            memory=[{k: v for k, v in packets([self.base/"packet.json"])[0].items() if k != "payload"}])
+            for file in self.folder.glob("call-*.json"):
+                file.unlink()
+            with patch.object(engine.c, "call", return_value=row):
+                engine.plan()
+            self.assertEqual(engine.c.values, ["major", "1"])
+            # The receipt of the call stays as Shogun gave it, and so does the row that the engine was handed.
+            self.assertEqual([read(file) for file in self.folder.glob("call-*.json")], [row])
+            saved = read(self.folder/"state.json")
+            self.assertEqual([saved["phase"], saved["retry"]], ["needs_input", None])
+            self.assertEqual(report(engine.s, self.folder)["reason"], saved["reason"])
+            return engine, saved["reason"]
+
+        # Shogun gives `revise` with a stuck finding and no request: the reason is its findings.
+        stuck = {"status": "revise", "stuck": ["CHECK-01"], "requests": [], "findings": [dict(finding)]}
+        engine, reason = paused(stuck)
+        self.assertEqual(reason, cleaned)
+        self.assertEqual(stuck["findings"], [finding])
+        # Only the three documented fields of a finding go into the reason.
+        self.assertEqual(paused({**stuck, "findings": [{**finding, "note": "kept in the receipt"}]})[1], cleaned)
+        # Anywhere else a value is replaced wherever it stands, also under these two keys.
+        self.assertEqual(engine.c.hide({"id": "CHECK-01", "level": "major"}), {"id": "CHECK-0[memory]", "level": "[memory]"})
+        # A request comes before the findings and is a text, cleaned as before. So is a list of another form.
+        self.assertEqual(paused({**stuck, "requests": ["Is step 1 a major one?"]})[1], ["Is step [memory] a [memory] one?"])
+        self.assertEqual(paused({**stuck, "findings": [{"id": "CHECK-01", "level": "major"}]})[1],
+                         [{"id": "CHECK-0[memory]", "level": "[memory]"}])
+        self.assertEqual(paused({**stuck, "findings": [{**finding, "id": {"name": "CHECK-01"}}]})[1],
+                         [{"id": {"name": "CHECK-0[memory]"}, "level": "[memory]", "detail": cleaned[0]["detail"]}])
+        self.assertEqual(paused({"status": "needs_input", "requests": [], "findings": []})[1], "Clarify the plan")
+
     def test_memory_packets_bind_approval(self):
         fact = dict(key="stage.probe", version=1, value="Use /ready", source="ADR-7", expires=str(date.today()))
         def packet(digest=None, **changes):

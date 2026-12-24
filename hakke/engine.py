@@ -193,8 +193,18 @@ class Engine:
         s.update(fields)
         save(self.path, s, event)
 
-    def wait(self, message, retry):
-        self.step("needs_input", "paused", reason=self.c.hide(message), retry=retry)
+    def wait(self, message, retry, findings=False):
+        """Pause with a reason that is searched for the fact values of the packets. With `findings` the reason is
+        Shogun's list of findings, and each gives its three documented fields: `id` and `level` as Shogun gave them,
+        so that a short value cannot rewrite them, and `detail` searched. A list in another form is searched whole,
+        as any other reason is."""
+        if findings and isinstance(message, list) and all(
+                isinstance(row, dict) and all(isinstance(row.get(key), str) for key in ("id", "level", "detail"))
+                for row in message):
+            reason = [{"id": row["id"], "level": row["level"], "detail": self.c.hide(row["detail"])} for row in message]
+        else:
+            reason = self.c.hide(message)
+        self.step("needs_input", "paused", reason=reason, retry=retry)
 
     def retry(self):
         s = self.s
@@ -400,7 +410,9 @@ class Engine:
         row = self.model("shogun."+action, lambda:self.c.shogun(action, s["plan"]))
         phase = row["status"]
         if phase == "needs_input" or row.get("stuck"):
-            return self.wait(row.get("requests") or row.get("findings") or "Clarify the plan", None)
+            if row.get("requests") or not row.get("findings"):
+                return self.wait(row.get("requests") or "Clarify the plan", None)
+            return self.wait(row["findings"], None, findings=True)
         if action == "draft" and phase == "draft":
             return self.step("plan_review", "drafted")
         if phase == "revise":
