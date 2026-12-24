@@ -185,7 +185,7 @@ A `FAILED` comparison stops the release until its cause is known and a later run
 
 ## Report of 2026-12-22
 
-**`PASS`: every offline suite passes on the seven commits below.** They include Niten [#12](https://github.com/killabayte/niten/issues/12) and [#13](https://github.com/killabayte/niten/issues/13). A document cannot hold its own commit, so the report of a release is on its issue: [#21](https://github.com/killabayte/kurama/issues/21) for 1.5.1 and [#41](https://github.com/killabayte/kurama/issues/41) for the 1.6.0 set.
+**`PASS`: every offline suite passes on the seven commits below.** They include Niten [#12](https://github.com/killabayte/niten/issues/12) and [#13](https://github.com/killabayte/niten/issues/13). A document cannot hold its own commit, so the report of a release is on its issue: [#21](https://github.com/killabayte/kurama/issues/21) for 1.5.1, [#41](https://github.com/killabayte/kurama/issues/41) for the 1.6.0 set and [#70](https://github.com/killabayte/kurama/issues/70) for the 1.7.0 set.
 
 The branches were resolved at 07:21:47 UTC, and the last job ended at 07:25:45 UTC. The `net` rule for macOS was on.
 
