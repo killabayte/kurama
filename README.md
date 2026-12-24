@@ -131,6 +131,7 @@ Kurama never runs Omokage, never opens the store and never asks for the passphra
 ## Data and safety
 
 - Use dedicated worktrees without production credentials. Review client permissions. The Niten lead requests local edits. No automatic rollback.
+- After you invoke `/kurama` or `/add-skill`, Claude Code denies `Edit`, `Write`, `NotebookEdit`, `Agent`, `WebSearch` and `WebFetch` for the rest of that turn. The skills leave `Bash` available, so shell commands can still change files. A plain reply on a later turn does not renew the restriction. To renew it, start your reply with `/kurama` and give your decision and the existing run ID, or with `/add-skill` and give your decision on the assessment already shown in that session.
 - Redact sensitive details. Requests, excerpts and reports may reach providers and remain on disk in plain text. Keep state private.
 - Use `list` to find a run. Keep paths and checkouts stable until it finishes. [Recovery](docs/design.md) explains when a retry can repeat work.
 
