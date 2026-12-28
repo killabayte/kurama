@@ -41,7 +41,7 @@ A counter is `{"value": N, "measured": M}`: `value` is null when no call reporte
 
 A part is null when it is not known: the run has no log, or nothing was found for it while some time is `unattributed`. `idle` is `{}` when no time passed between commands. A run of 1.5.1 has no log, so `hakke` and `idle` are null. `time.commands` has `count` and `without_end`, or null without a log. A command that still runs has no end line either.
 
-Exit 0 includes ordinary stops. Standalone verification exits 1 for a repair route. Exit 2 covers errors, a failed doctor and `needs_input`. An interrupted process can exit 130. Inspect status before retrying.
+Exit 0 includes ordinary stops. Standalone verification exits 1 for a repair route. Exit 2 covers errors, a failed doctor and `needs_input`. Ctrl-C, SIGTERM and SIGHUP exit 130, after the running client is stopped. SIGHUP does nothing under `nohup`. Inspect status before retrying.
 
 ## Sibling contract
 

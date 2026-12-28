@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from hakke.cli import main
-from hakke.clients import SCREENED, Refused
+from hakke.clients import SCREENED, WORK, Refused, invoke
 from hakke.engine import Engine, binding, nonce, report, spent
 from hakke.retro import commands, retro, split
 from hakke.store import ROOT, Stop, create, load, locked, logged, now, packets, read, stages, validate
@@ -55,6 +55,38 @@ class Protocol(unittest.TestCase):
                     self.fail()
             with locked(["d"]):
                 pass
+
+    def test_the_reason_of_a_failed_claude_call(self):
+        """Claude Code gives it in `result` on stdout. Only its words are cleaned, and before they are cut."""
+        client = self.engine().c
+        client.root = self.base
+        client.values = ["1", "secret"]
+        client.env["PATH"] = str(self.base)+os.pathsep+client.env["PATH"]
+        tool = self.base/"claude"
+        def told(out, err="tag 1", code=1):
+            tool.write_text(f"#!{sys.executable}\nimport sys\nsys.stdin.read()\nsys.stdout.write({out!r})\n"
+                            f"sys.stderr.write({err!r})\nsys.exit({code})\n")
+            tool.chmod(0o700)
+            with self.assertRaises(Stop) as caught:
+                client.claude("niten", "Work", {}, WORK)
+            return str(caught.exception)
+        answer = lambda text, **more: json.dumps(dict(type="result", subtype="success", is_error=True, result=text, **more))
+        self.assertEqual(told(answer("You have hit your limit. Resets 3pm.\n")),
+                         "claude exited 1. You have hit your limit. Resets 3pm.")
+        self.assertEqual(told(answer("Error 1 at secret")), "claude exited 1. Error [memory] at [memory]")
+        self.assertEqual(told(answer("a"*645+"secret, and more")), "claude exited 1. "+"a"*645+"[memo")
+        # No usable reason: the end of stderr, as before.
+        for out in ("", "no json", "[]", "null", '{"result": "of another tool"}', answer(" \n"), answer(None), answer(3)):
+            with self.subTest(out=out):
+                self.assertEqual(told(out), "claude exited 1. tag [memory]")
+        self.assertEqual(told("", "secret"+"b"*648), "claude exited 1. y]"+"b"*648)
+        # An unsuccessful answer with exit 0.
+        self.assertEqual(told(answer("Hit secret limit"), code=0), "Claude niten did not complete. Hit [memory] limit")
+        for out in (answer(""), '{"type": "result", "subtype": "error_max_turns", "is_error": false}'):
+            self.assertEqual(told(out, code=0), "Claude niten did not complete. Check permissions and model access.")
+        # A helper that fails keeps its own stderr, whatever it printed, and nothing in it is replaced.
+        with self.assertRaisesRegex(Stop, r"exited 1\. secret 1$"):
+            invoke([sys.executable, "-c", "import sys; print('{}'); sys.exit('secret 1')"], self.base, client.env)
 
     def test_no_silent_replay(self):
         changed=[]

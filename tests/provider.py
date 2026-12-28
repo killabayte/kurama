@@ -3,8 +3,10 @@
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
+import time
 
 args = sys.argv[1:]
 fixture = Path(os.environ["TEST_KURAMA"])
@@ -113,6 +115,15 @@ if "--json-schema" in args:
         data=dict(plan=plan, message="Final draft", requests=[])
     else:
         event("work")
+        if os.getenv("HANG"):  # the lead works on until the test says go, and may take no notice of SIGTERM
+            if os.getenv("HANG") == "stubborn":
+                signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            atomic=fixture/"lead.new"
+            atomic.write_text(str(os.getpid()))
+            atomic.replace(fixture/"lead")
+            end=time.time()+20
+            while time.time() < end and not (fixture/"go").exists():
+                time.sleep(.02)
         assert Path.cwd() == fixture/"app" and arg("--effort") == "high"
         assert "use what the project already has" in prompt and "build no other design" in prompt
         assert "--mcp-config" not in args

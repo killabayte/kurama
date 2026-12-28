@@ -1,4 +1,5 @@
 """The only boundary to the delivery helpers and their local clients."""
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -49,8 +50,15 @@ def required(path):
     return str(path)
 
 
-def invoke(cmd, cwd, env, stdin="", allowed=(0,), timeout=3600):
-    """Never interpolate user data into a shell. Stop descendants on interruption."""
+def said(answer, clean):
+    """The reason that Claude Code gives in its answer to a failed call, or nothing. Cleaned before it is cut."""
+    text = answer.get("result") if isinstance(answer, dict) and answer.get("type") == "result" else None
+    return clean(text.strip())[:650] if isinstance(text, str) else ""
+
+
+def invoke(cmd, cwd, env, stdin="", allowed=(0,), timeout=3600, clean=str):
+    """Never interpolate user data into a shell. Stop descendants on interruption. `clean` goes over the words of a
+    client that failed, never over its name or its exit code."""
     proc = subprocess.Popen(cmd, text=True, encoding="utf-8", stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
                             cwd=cwd, start_new_session=True)
@@ -67,7 +75,11 @@ def invoke(cmd, cwd, env, stdin="", allowed=(0,), timeout=3600):
             pass
         raise
     if proc.returncode not in allowed:
-        raise Stop(f"{Path(cmd[0]).name} exited {proc.returncode}. {stderr.strip()[-650:]}")
+        answer = None
+        with contextlib.suppress(ValueError):
+            answer = json.loads(stdout)
+        raise Stop(f"{Path(cmd[0]).name} exited {proc.returncode}. "
+                   f"{said(answer, clean) or clean(stderr.strip())[-650:]}")
     try:
         result = json.loads(stdout)
     except ValueError:
@@ -171,7 +183,8 @@ class Clients:
         return self.call("shogun", action, plan, *(["--memory", packet["path"]] if packet else []))
 
     def hide(self, data):
-        """Replace the exact fact values that this process loaded in a pause reason, before it enters the state."""
+        """Replace the exact fact values that this process loaded: in a pause reason before it enters the state, and in
+        the words of a failed Claude call."""
         if isinstance(data, list):
             return [self.hide(item) for item in data]
         if isinstance(data, dict):
@@ -224,9 +237,11 @@ class Clients:
                   "constraints. Do not publish, deploy, use production, commit, push, change settings or "
                   "write outside the approved work. Use English output. If blocked, give the actual reason "
                   "in blocked. Otherwise set blocked to an empty string.\n" + encode(packet))
-        response = invoke(flags, self.root, {**self.env, "CLAUDE_CODE_EFFORT_LEVEL": cfg["effort"]}, prompt)
+        response = invoke(flags, self.root, {**self.env, "CLAUDE_CODE_EFFORT_LEVEL": cfg["effort"]}, prompt,
+                          clean=self.hide)
         if response.get("is_error") or response.get("subtype") != "success":
-            raise Stop(f"Claude {key} did not complete. Check permissions and model access.")
+            raise Stop(f"Claude {key} did not complete. "
+                       f"{said(response, self.hide) or 'Check permissions and model access.'}")
         data = response.get("structured_output")
         if not isinstance(data, dict) or not isinstance(data.get("blocked"), str):
             raise Stop("Missing structured Claude response")
