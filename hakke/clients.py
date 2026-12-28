@@ -50,36 +50,66 @@ def required(path):
     return str(path)
 
 
-def said(answer, clean):
-    """The reason that Claude Code gives in its answer to a failed call, or nothing. Cleaned before it is cut."""
-    text = answer.get("result") if isinstance(answer, dict) and answer.get("type") == "result" else None
-    return clean(text.strip())[:650] if isinstance(text, str) else ""
+class Stops:
+    """Ctrl-C, SIGTERM and a closed terminal (SIGHUP) end a command in one way: with one KeyboardInterrupt. A later signal
+    changes nothing: zsh sends SIGHUP twice, and people press Ctrl-C twice. While `hold` is open a signal waits: a client
+    that is starting has no handle yet, and one that is being stopped needs its three seconds."""
+    asked = held = False
+
+    def trap(self):
+        """Take the three signals. One that the caller ignores, as `nohup` does with SIGHUP, stays ignored."""
+        self.asked = self.held = False
+        for name in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(name) in (signal.SIG_DFL, signal.default_int_handler):
+                signal.signal(name, self.signalled)
+
+    def signalled(self, *_):
+        first, self.asked = not self.asked, True
+        if first and not self.held:
+            raise KeyboardInterrupt
+
+    @contextlib.contextmanager
+    def hold(self):
+        self.held = True
+        try:
+            yield
+        finally:
+            self.held = False
+        if self.asked:
+            raise KeyboardInterrupt
 
 
-def invoke(cmd, cwd, env, stdin="", allowed=(0,), timeout=3600, clean=str):
-    """Never interpolate user data into a shell. Stop descendants on interruption. `clean` goes over the words of a
-    client that failed, never over its name or its exit code."""
-    proc = subprocess.Popen(cmd, text=True, encoding="utf-8", stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
-                            cwd=cwd, start_new_session=True)
+stops = Stops()
+
+
+def tail(stdout, stderr):
+    return stderr.strip()[-650:]
+
+
+def invoke(cmd, cwd, env, stdin="", allowed=(0,), timeout=3600, words=tail):
+    """Never interpolate user data into a shell. Stop descendants on interruption. `words` gives the text of a client
+    that failed."""
+    proc = None
     try:
+        with stops.hold():
+            proc = subprocess.Popen(cmd, text=True, encoding="utf-8", stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                                    cwd=cwd, start_new_session=True)
         stdout, stderr = proc.communicate(stdin, timeout=timeout)
     except BaseException:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-            proc.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
-        except ProcessLookupError:
-            pass
+        if proc is not None:
+            with stops.hold():
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
+                except ProcessLookupError:
+                    pass
         raise
     if proc.returncode not in allowed:
-        answer = None
-        with contextlib.suppress(ValueError):
-            answer = json.loads(stdout)
-        raise Stop(f"{Path(cmd[0]).name} exited {proc.returncode}. "
-                   f"{said(answer, clean) or clean(stderr.strip())[-650:]}")
+        raise Stop(f"{Path(cmd[0]).name} exited {proc.returncode}. {words(stdout, stderr)}")
     try:
         result = json.loads(stdout)
     except ValueError:
@@ -193,6 +223,18 @@ class Clients:
             data = data.replace(value, "[memory]")
         return data
 
+    def refusal(self, answer):
+        """The reason that Claude Code gives in its answer to a failed call, or nothing. Cleaned before it is cut."""
+        text = answer.get("result") if isinstance(answer, dict) and answer.get("type") == "result" else None
+        return self.hide(text.strip())[:650] if isinstance(text, str) else ""
+
+    def words(self, stdout, stderr):
+        """What a Claude call that failed says: its reason, or else the end of stderr."""
+        answer = None
+        with contextlib.suppress(ValueError):
+            answer = json.loads(stdout)
+        return self.refusal(answer) or self.hide(stderr.strip())[-650:]
+
     def exa(self):
         if not self.s["local"]:
             if os.getenv("SHINOBI_OFFLINE") == "1":
@@ -238,10 +280,11 @@ class Clients:
                   "write outside the approved work. Use English output. If blocked, give the actual reason "
                   "in blocked. Otherwise set blocked to an empty string.\n" + encode(packet))
         response = invoke(flags, self.root, {**self.env, "CLAUDE_CODE_EFFORT_LEVEL": cfg["effort"]}, prompt,
-                          clean=self.hide)
+                          words=self.words)
         if response.get("is_error") or response.get("subtype") != "success":
-            raise Stop(f"Claude {key} did not complete. "
-                       f"{said(response, self.hide) or 'Check permissions and model access.'}")
+            reason = self.refusal(response)
+            raise Stop(f"Claude {key} did not complete, exit code 0. {reason}" if reason else
+                       f"Claude {key} did not complete. Check permissions and model access.")
         data = response.get("structured_output")
         if not isinstance(data, dict) or not isinstance(data.get("blocked"), str):
             raise Stop("Missing structured Claude response")

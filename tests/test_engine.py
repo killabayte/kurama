@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -10,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from hakke.cli import main
-from hakke.clients import SCREENED, WORK, Refused, invoke
+from hakke.clients import SCREENED, WORK, Refused, invoke, stops
 from hakke.engine import Engine, binding, nonce, report, spent
 from hakke.retro import commands, retro, split
 from hakke.store import ROOT, Stop, create, load, locked, logged, now, packets, read, stages, validate
@@ -81,12 +82,31 @@ class Protocol(unittest.TestCase):
                 self.assertEqual(told(out), "claude exited 1. tag [memory]")
         self.assertEqual(told("", "secret"+"b"*648), "claude exited 1. y]"+"b"*648)
         # An unsuccessful answer with exit 0.
-        self.assertEqual(told(answer("Hit secret limit"), code=0), "Claude niten did not complete. Hit [memory] limit")
+        self.assertEqual(told(answer("Hit secret limit"), code=0), "Claude niten did not complete, exit code 0. Hit [memory] limit")
         for out in (answer(""), '{"type": "result", "subtype": "error_max_turns", "is_error": false}'):
             self.assertEqual(told(out, code=0), "Claude niten did not complete. Check permissions and model access.")
-        # A helper that fails keeps its own stderr, whatever it printed, and nothing in it is replaced.
+        # A helper that fails keeps its own stderr, also with such an answer on stdout, and nothing in it is replaced.
         with self.assertRaisesRegex(Stop, r"exited 1\. secret 1$"):
-            invoke([sys.executable, "-c", "import sys; print('{}'); sys.exit('secret 1')"], self.base, client.env)
+            invoke([sys.executable, "-c", f"import sys; print({answer('Of Claude')!r}); sys.exit('secret 1')"],
+                   self.base, client.env)
+
+    def test_a_signal_while_a_client_starts(self):
+        """It waits until the client has a handle. Before that nobody could stop the client."""
+        for name in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            self.addCleanup(signal.signal, name, signal.getsignal(name))
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        stops.trap()
+        self.addCleanup(setattr, stops, "asked", False)
+        real, started = subprocess.Popen, []
+        def popen(*args, **more):
+            started.append(real(*args, **more))
+            os.kill(os.getpid(), signal.SIGTERM)
+            return started[0]
+        with patch("hakke.clients.subprocess.Popen", popen), self.assertRaises(KeyboardInterrupt):
+            invoke([sys.executable, "-c", "import time; time.sleep(20)"], self.base, dict(os.environ))
+        self.assertEqual(started[0].poll(), -signal.SIGTERM)
+        for pipe in (started[0].stdin, started[0].stdout, started[0].stderr):
+            pipe.close()
 
     def test_no_silent_replay(self):
         changed=[]

@@ -115,14 +115,14 @@ if "--json-schema" in args:
         data=dict(plan=plan, message="Final draft", requests=[])
     else:
         event("work")
-        if os.getenv("HANG"):  # the lead works on until the test says go, and may take no notice of SIGTERM
+        if os.getenv("HANG"):  # the lead works on until the test says go or is over. A stubborn one only notes SIGTERM.
             if os.getenv("HANG") == "stubborn":
-                signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                signal.signal(signal.SIGTERM, lambda *_: (fixture/"noted").touch())
             atomic=fixture/"lead.new"
             atomic.write_text(str(os.getpid()))
             atomic.replace(fixture/"lead")
             end=time.time()+20
-            while time.time() < end and not (fixture/"go").exists():
+            while time.time() < end and (fixture/"lead").exists() and not (fixture/"go").exists():
                 time.sleep(.02)
         assert Path.cwd() == fixture/"app" and arg("--effort") == "high"
         assert "use what the project already has" in prompt and "build no other design" in prompt

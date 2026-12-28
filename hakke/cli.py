@@ -1,14 +1,14 @@
 """Kurama V1. Run in the primary Git worktree."""
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
 import shutil
-import signal
 import subprocess
 import sys
 
-from .clients import graph_tool, plugin, screen, tools
+from .clients import graph_tool, plugin, screen, stops, tools
 from .engine import BUILD, Engine, budget, report
 from .retro import render, retro
 from .store import (ROOT, Stop, create, load, locked, logged, now, packets, project, read, repo, save,
@@ -162,22 +162,9 @@ def advance(args, folder, state, memory):
     return report(state, folder, engine.c)
 
 
-def trap():
-    """SIGTERM and a closed terminal (SIGHUP) end a command as Ctrl-C does, so that `invoke` stops its client. zsh
-    sends SIGHUP twice when its terminal closes: after the first signal the rest are ignored, and the cleanup ends.
-    A signal that the caller ignores, as `nohup` does, or handles stays as it is."""
-    ours = [name for name in (signal.SIGTERM, signal.SIGHUP) if signal.getsignal(name) == signal.SIG_DFL]
-    def interrupt(*_):
-        for name in ours:
-            signal.signal(name, signal.SIG_IGN)
-        raise KeyboardInterrupt
-    for name in ours:
-        signal.signal(name, interrupt)
-
-
 def main(argv=None):
     os.umask(0o077)
-    trap()
+    stops.trap()
     args = parser().parse_args(argv)
     try:
         out = execute(args)
@@ -191,7 +178,10 @@ def main(argv=None):
             return 1
         return 0
     except KeyboardInterrupt:
-        print("Interrupted. Check status before retrying.", file=sys.stderr)
+        try:
+            print("Interrupted. Check status before retrying.", file=sys.stderr, flush=True)
+        except OSError:
+            sys.stdout = sys.stderr = None  # the terminal is gone: a flush at exit would change the exit code
         return 130
     except (OSError, Stop, ValueError, TypeError, KeyError, IndexError, subprocess.SubprocessError) as exc:
         print(json.dumps({"run": getattr(args, "id", None), "error": str(exc)}, ensure_ascii=False),
