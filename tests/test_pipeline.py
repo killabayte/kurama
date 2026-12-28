@@ -7,9 +7,11 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -594,6 +596,69 @@ class Pipeline(unittest.TestCase):
         retro=self.cli("retro", run)  # the interrupted call is a call of its own, with no end time
         self.assertEqual([retro["counts"]["retries"], retro["time"]["call_seconds"]["measured"]], [1, 7])
         self.assertEqual([a["seconds"] for a in retro["attempts"] if a["status"] == "interrupted"], [None])
+
+    def test_signals(self):
+        """Ctrl-C, SIGTERM and a closed terminal stop the lead before Kurama ends, and a second signal changes nothing.
+        The call stays reserved, and only `--retry` repeats it."""
+        INT, TERM, HUP=signal.SIGINT, signal.SIGTERM, signal.SIGHUP
+        for name, usual in ((INT, signal.default_int_handler), (TERM, signal.SIG_DFL), (HUP, signal.SIG_DFL)):
+            # A suite started with `&` or `nohup` would hand down others.
+            self.addCleanup(signal.signal, name, signal.signal(name, usual))
+        run=self.ready()
+        lead, noted=self.tmp/"lead", self.tmp/"noted"
+        def wait(file):
+            end=time.time()+10
+            while not file.exists():
+                self.assertLess(time.time(), end, f"No {file.name}")
+                time.sleep(.01)
+        def begin(*args, **streams):
+            for file in (lead, noted):
+                file.unlink(missing_ok=True)
+            p=subprocess.Popen([sys.executable, BASE/"kurama.py", *args], cwd=self.app, text=True, env=self.env,
+                               **{"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, **streams})
+            self.addCleanup(lambda: (p.kill(), p.communicate()))
+            wait(lead)
+            return p, int(lead.read_text())
+        def ended(p, pid):
+            _, said=p.communicate(timeout=10)
+            with self.assertRaises(ProcessLookupError, msg="The lead lives on"):
+                os.kill(pid, 0)
+            self.assertEqual(p.returncode, 130, said)
+            self.assertIn("Interrupted call", self.cli("resume", run, code=2))
+            return said
+        args, stopped=("implement", run), 0
+        for kind, sent in (("calm", [INT]), ("calm", [TERM]), ("calm", [HUP, HUP]),
+                           ("stubborn", [HUP, HUP]), ("stubborn", [HUP, INT]), ("stubborn", [INT, TERM])):
+            with self.subTest(kind=kind, sent=sent):
+                self.env["HANG"]=kind
+                p, pid=begin(*args)
+                args=("resume", run, "--retry")
+                stopped+=1
+                p.send_signal(sent[0])
+                if kind == "stubborn":  # Kurama has asked the lead to end and gives it three seconds
+                    wait(noted)
+                for number in sent[1:]:
+                    p.send_signal(number)
+                self.assertIn("Interrupted. Check status", ended(p, pid))
+                self.assertEqual(self.events().count("work"), stopped)
+        # The terminal is really gone, and with it the place for the last words.
+        self.env["HANG"]="calm"
+        ours, theirs=os.openpty()
+        p, pid=begin(*args, stdout=theirs, stderr=theirs)
+        os.close(theirs)
+        os.close(ours)
+        p.send_signal(HUP)
+        ended(p, pid)
+        # As under `nohup`: a closed terminal ends nothing.
+        signal.signal(HUP, signal.SIG_IGN)
+        p, _=begin(*args)
+        p.send_signal(HUP)
+        time.sleep(.2)
+        (self.tmp/"go").touch()
+        out, said=p.communicate(timeout=40)
+        self.assertEqual([p.returncode, json.loads(out)["phase"]], [0, "done"], said)
+        self.assertEqual([call["status"] for call in self.cli("budget", run)["attempts"] if call["role"] == "niten.work"],
+                         ["interrupted"]*(stopped+1)+["recorded"])
 
     def test_repair(self):
         run=self.ready()
